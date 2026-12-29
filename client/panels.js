@@ -4,12 +4,10 @@ import { STATS, STAT_IDS, ROLES, guide, statValue, xpToNext, tierOf, nextTierAt 
 import { FLOOR, SEA_MAX } from '/shared/world.js';
 import { cosmosPanel } from './cosmos.js';
 import { atlasPanel } from './atlas.js';
+import { DIETS, MOTIONS, TEMPERS, SHAPES, drift } from '/shared/life.js';
+import { LIMITS, legendStats, might, rankOf } from '/shared/legends.js';
 import { soulText } from '/shared/soul.js';
 
-const DIETS = { light: 'Sunlight', dark: 'The night', mineral: 'Glowing things', hunt: 'Other beings', awe: 'Players nearby' };
-const MOTIONS = { walk: 'Walks', float: 'Floats', fly: 'Flies high', swim: 'Swims', phase: 'Passes through walls' };
-const TEMPERS = { wander: 'Wanders', herd: 'Keeps with its kind', haunt: 'Haunts one place', guard: 'Guards its home' };
-const SHAPES = { humanoid: 'Humanoid', beast: 'Beast', wisp: 'Wisp', machine: 'Machine', orb: 'Orb', serpent: 'Serpent', cat: 'Cat or bear', tusker: 'Elephant', bird: 'Bird', fish: 'Fish or whale', dragon: 'Dragon' };
 const GRANTS = { build: 'Build after lock', beings: 'Manage beings', laws: 'World laws', catalog: 'Approve catalog', cosmos: 'Cosmos after lock', moderate: 'Moderate' };
 const btn = (t, onclick, cls = 'button.small', o = {}) => h(cls, { type: 'button', onclick, ...o }, t);
 const item = (...k) => h('div.item', {}, k), row = (...k) => h('div.row', {}, k), soft = t => h('p.soft', {}, t);
@@ -41,7 +39,7 @@ export const PANELS = {
   Beings: () => {
     let picked = null; const label = h('p', {}, 'Nothing chosen yet.');
     return [h('h2', {}, 'Beings'), soft('Imagine what lives here. After the lock they feed, breed, hunt and die by themselves.'),
-      live(['species', 'world', 'players'], () => h('div.list', {}, S.species.length ? S.species.map(s => item(row(h('span', {}, h('b', { style: `color:${s.color}` }, s.name), ` by ${s.by === 'past' ? 'our Earth' : who(s.by)}`), h('span', {}, S.world.phase === 'living' && can('beings') && btn('Seed more', () => act('reseed', { id: s.id })), ' ', ((S.world.phase === 'creation' && s.by === S.me.id) || can('beings')) && btn('Remove', () => act('unspecies', { id: s.id })))), h('small.soft', {}, `${findCharacter(s.character)?.path.slice(0, 3).join(' > ') || ''}. ${MOTIONS[s.motion]}, ${TEMPERS[s.temper].toLowerCase()}, lives on ${DIETS[s.diet].toLowerCase()}.`))) : soft('No beings yet. Add the first below.'))),
+      live(['species', 'world', 'players'], () => h('div.list', {}, S.species.length ? S.species.map(s => item(row(h('span', {}, h('b', { style: `color:${s.color}` }, s.name), ` by ${s.by === 'past' ? 'our Earth' : s.by === 'evolution' ? `evolution, year ${s.born}` : who(s.by)}`), h('span', {}, S.world.phase === 'living' && can('beings') && btn('Seed more', () => act('reseed', { id: s.id })), ' ', ((S.world.phase === 'creation' && s.by === S.me.id) || can('beings')) && btn('Remove', () => act('unspecies', { id: s.id })))), h('small.soft', {}, `${findCharacter(s.character)?.path.slice(0, 3).join(' > ') || ''}. ${MOTIONS[s.motion]}, ${TEMPERS[s.temper].toLowerCase()}, lives on ${DIETS[s.diet].toLowerCase()}.${s.evolves && s.genes && s.first ? ` Generation ${s.gen || 0}. ${drift(s.genes, s.first).length ? `Since the start: ${drift(s.genes, s.first).join(', ')}.` : 'Not much changed yet.'}` : ''}`))) : soft('No beings yet. Add the first below.'))),
       live(['world', 'players'], () => S.world.phase === 'living' && !can('beings') ? soft('The world is locked, so only God or a permitted helper can add beings.') : null),
       h('h3', {}, 'What is it?'), drill('character', e => { picked = e; label.textContent = `${e.name}: ${e.path.slice(0, 4).join(' > ')}`; }), label,
       form([field('Name of your species', input('name', { maxLength: 28 }), true), field('Body', select('shape', pairs(SHAPES))), field('Lives on', select('diet', pairs(DIETS))), field('Movement', select('motion', pairs(MOTIONS))), field('Temperament', select('temper', pairs(TEMPERS))), field('Color', h('input', { name: 'color', type: 'color', value: '#8ff0c8' })), field('Speed, 1 to 5', number('speed', 3, 1, 5)), field('Lifespan in minutes', number('life', 20, 2, 120)), field('How many at first', number('count', 6, 1, 12)), field('Size, 1 is normal', number('size', 1, .4, 3, .1))],
@@ -87,8 +85,8 @@ export const PANELS = {
       return [soft('Any domain is allowed, including brand new ones. God or a catalog helper approves entries.'), form([field('Kind', kind, true), rest], d => act('propose', { ...d, path: [0, 1, 2, 3, 4].map(i => d['p' + i]) }), 'Send for approval'),
         live(['proposals', 'players'], () => h('div.list', {}, S.proposals.map(r => item(row(h('b', {}, r.entry.name), can('catalog') ? h('span', {}, btn('Approve', () => act('judge', { id: r.id, yes: true })), ' ', btn('Decline', () => act('judge', { id: r.id, yes: false }))) : h('small', {}, 'Waiting')), h('small.soft', {}, `${r.entry.path.slice(0, 4).join(' > ')}, from ${r.who}`)))))];
     }
-    const out = h('div.list');
-    return [drill(k, e => { const has = S.players.filter(p => k === 'ability' ? p.abilities.includes(e.id) : p.character === e.id).map(p => p.name); out.replaceChildren(k === 'ability' ? abilityCard(e) : item(h('b', {}, e.name), h('div.soft', {}, e.path.slice(0, 4).join(' > ')), h('div', {}, `Favours ${e.favours.map(f => STATS[f].name).join(' and ')}, 3 points each.`)), soft(has.length ? `Held by ${has.join(', ')}.` : 'Nobody has this yet.')); }), out];
+    const out = h('div.list'); let last = null;
+    return [drill(k, e => { const has = S.players.filter(p => k === 'ability' ? p.abilities.includes(e.id) : p.character === e.id).map(p => p.name); out.replaceChildren(k === 'ability' ? abilityCard(e) : h('div', {}, legendCard(e, last && last.id !== e.id ? last : null), soft(last && last.id !== e.id ? `Compared with ${last.name}. Pick another to compare again.` : 'Pick a second character to compare them.'), soft('One scale for everyone: ten points more is about twice as much, and an ordinary adult is 10.')), (k === 'character' && (last = e), null), soft(has.length ? `Held by ${has.join(', ')}.` : 'Nobody has this yet.')); }), out];
   })],
 
   Ranks: () => { let stat = 'strength', open = null; const el = h('div'); const draw = () => el.replaceChildren(h('div.seg', {}, STAT_IDS.map(s => h('button.small', { type: 'button', ...pressed(s === stat), onclick() { stat = s; draw(); } }, STATS[s].name))), soft(`${STATS[stat].blurb} To train it, ${STATS[stat].train}.`),
@@ -109,4 +107,9 @@ export const PANELS = {
   },
 };
 export const soulCard = p => { const t = soulText(p.soul); return item(h('div', {}, h('b', {}, 'Resonance: '), t.resonance), h('div', {}, h('b', {}, `Talent, ${p.soul.talent.name}: `), t.talent), h('small.soft', {}, 'When a player whose frequency harmonises with yours stands near, your abilities rise a tier.')); };
+// A character's standing on the shared scale, with an optional second one beside it.
+export function legendCard(c, other) {
+  const l = c.legend; if (!l) return null; const o = other?.legend;
+  return item(h('b', {}, c.name), h('div.soft', {}, `${rankOf(l)}, might ${might(l)}. ${LIMITS[l.kind][1]}.`), h('div', {}, l.why), h('div.stack', { style: 'gap:4px;margin-top:8px' }, legendStats.map(s => h('div.stat', { title: STATS[s].blurb, style: o ? 'grid-template-columns:92px 1fr 62px' : '' }, h('span', {}, STATS[s].name), h('div', {}, h('div.track', { style: 'height:8px' }, h('div.fill', { style: `width:${l.stats[s]}%;background:var(--sun)` })), o && h('div.track', { style: 'height:8px;margin-top:2px' }, h('div.fill', { style: `width:${o.stats[s]}%` }))), h('span', {}, o ? `${l.stats[s]} | ${o.stats[s]}` : l.stats[s])))), o && h('div', { style: 'margin-top:8px' }, h('b', { style: 'color:var(--mint)' }, other.name), h('div.soft', {}, `${rankOf(o)}, might ${might(o)}.`), o.why));
+}
 const prize = () => [field('Prize from your bag', items('pi', { none: 'No prize' }), true), field('Each winner gets', number('pq', 1, 1, 99)), field('Number of winners', number('ps', 1, 1, 50))];

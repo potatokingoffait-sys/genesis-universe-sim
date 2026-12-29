@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { View } from './scene.js';
 import * as studio from './studio.js';
 import { S, net, act, h, toast, changed, pressed, myself, can, findAbility, findCharacter, drill, field, input, select, form, statBars, itemName } from './ui.js';
-import { PANELS, abilityCard, advice, soulCard } from './panels.js';
+import { PANELS, abilityCard, advice, soulCard, legendCard } from './panels.js';
 import { W, H, D, LANDS, FLOOR, sculpt, patch, density, groundAt, landAt } from '/shared/world.js';
 import { PIECES } from '/shared/pieces.js';
 import { GRID } from './skin.js';
@@ -30,10 +30,10 @@ async function start() {
   if (cfg.googleClientId) document.head.append(h('script', { src: 'https://accounts.google.com/gsi/client', async: true, onload() { google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: r => login({ credential: r.credential }) }); google.accounts.id.renderButton(g, { theme: 'filled_blue', size: 'large' }); }, onerror() { err.textContent = 'Google sign-in could not load. Check your connection.'; } }));
 }
 function creator() {
-  let pick = null; const chosen = h('p', {}, 'Choose a character to continue.');
+  let pick = null; const chosen = h('div', {}, 'Choose a character to continue.');
   const role = select('role', Object.entries(ROLES).map(([r, s]) => [r, `${r} (${s.map(x => STATS[x].name).join(', ')})`]));
   card(h('h2', {}, 'Who are you?'),
-    h('div.stack', {}, drill('character', e => { pick = e; chosen.textContent = `${e.name}. Favours ${e.favours.map(x => STATS[x].name).join(' and ')}. It will be yours alone.`; }, { claim: true }), chosen),
+    h('div.stack', {}, drill('character', e => { pick = e; chosen.replaceChildren(legendCard(e), h('small.soft', {}, 'This is the legend. You start small, like everyone, with your points leaning the same way. It will be yours alone.')); }, { claim: true }), chosen),
     form([field('Name', input('name', { minLength: 2, maxLength: 20 })), field('Gender', input('gender', { maxLength: 24, placeholder: 'Any words you like', list: 'genders' })), h('datalist', { id: 'genders' }, ['Woman', 'Man', 'Non-binary', 'Genderless', 'Shapeshifter'].map(v => h('option', { value: v }))), field('Role', role), field('Color', h('input', { name: 'look', type: 'color', value: '#ff7a59' }))],
       d => pick ? act('born', { ...d, character: pick.id }) : toast('Choose a character first.', true), 'Reveal my abilities'),
     h('p.soft', {}, 'Abilities and starting stats are dealt at random, once.'));
@@ -130,7 +130,7 @@ function enter() {
     if (mode === 'walk') { step(dt); view.cam.position.set(me.x, me.y + 1.62, me.z); view.cam.rotation.set(me.pitch, me.yaw, 0); } else glide(dt);
     view.cam.updateMatrixWorld(); aim(); studio.tick(now); view.setTime(time, view.starColor); view.scene.fog.near = 70 + orbit.dist * (mode === 'studio' ? 1.5 : 0); view.scene.fog.far = 230 + orbit.dist * (mode === 'studio' ? 5 : 0);
     view.frame(dt, effects.sight > now, effects.light > now, mode === 'walk' ? view.cam.position : orbit.to, mode === 'walk' ? 38 : Math.min(95, Math.max(24, Math.ceil(orbit.dist / 12) * 12)));
-    if (now - sent > 100) { sent = now; act('pos', { x: me.x, y: me.y, z: me.z, yaw: me.yaw, fly: me.fly || mode === 'studio' }); for (const i of $('powers').querySelectorAll('i')) { const c = cool[i.dataset.id]; i.style.width = c ? `${Math.min(100, (now - c[0]) / c[1] * 100)}%` : '100%'; } }
+    if (now - sent > 100) { sent = now; act('pos', { x: me.x, y: me.y, z: me.z, yaw: me.yaw, look: mode === 'studio' ? [orbit.to.x, orbit.to.z] : undefined, fly: me.fly || mode === 'studio' }); for (const i of $('powers').querySelectorAll('i')) { const c = cool[i.dataset.id]; i.style.width = c ? `${Math.min(100, (now - c[0]) / c[1] * 100)}%` : '100%'; } }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

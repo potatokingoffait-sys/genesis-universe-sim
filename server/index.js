@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { Game, UserError, freshState } from './game.js';
 import { sign, unsign, verifyGoogle, resolveAccount } from './auth.js';
 import { inspectModel } from './upload.js';
-import { createEarth } from './earth.js';
+import { createEarth, addLife } from './earth.js';
 import { emptyWorld } from '../shared/world.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,12 +33,16 @@ const landBytes = () => Buffer.concat([Buffer.from(land.d.buffer), Buffer.from(l
 const fresh = !fs.existsSync(file('state.json'));
 if (state.version < 4) {   // worlds from before the Earth are set aside whole; players, powers, designs and God carry over
   for (const f of ['state.json', 'world.bin']) if (fs.existsSync(file(f))) fs.renameSync(file(f), file(`before-earth-${f}`));
-  Object.assign(state, { ...freshState(), accounts: state.accounts, god: state.god, name: state.name, nextAccount: state.nextAccount, custom: state.custom, designs: state.designs, models: (state.models || []).filter(m => m.file || m.parts), audit: state.audit, chronicle: state.chronicle, next: state.next });
+  Object.assign(state, { ...freshState(), version: 5, accounts: state.accounts, god: state.god, name: state.name, nextAccount: state.nextAccount, custom: state.custom, designs: state.designs, models: (state.models || []).filter(m => m.file || m.parts), audit: state.audit, chronicle: state.chronicle, next: state.next });
   if (env.WORLD !== 'blank') createEarth(state, land);
 } else if (fresh) { if (env.WORLD !== 'blank') createEarth(state, land); }
 else if (fs.existsSync(file('world.bin'))) {
   const b = zlib.inflateSync(fs.readFileSync(file('world.bin'))), n = land.d.byteLength;
   land.d.set(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + n))); land.m.set(b.subarray(n));
+}
+let newcomers = [];
+if (state.version === 4) {   // the same Earth, with more animals, and with species that can evolve
+  state.version = 5; state.lineage = []; if (state.earth) { newcomers = addLife(state, land); state.laws.cap = Math.max(state.laws.cap, 380); }
 }
 fs.mkdirSync(file('models'), { recursive: true });
 const put = (n, d) => { fs.writeFileSync(file(n + '.tmp'), d); fs.renameSync(file(n + '.tmp'), file(n)); };   // never leaves a half-written save
@@ -123,6 +127,7 @@ const game = new Game(state, land, GOD_KEY, (to, m) => {
   if (to) { const s = socks.get(to); if (s?.readyState === 1) s.send(d); if (m.t === 'kick') s?.close(4003, 'removed'); }
   else for (const s of socks.values()) if (s.readyState === 1) s.send(d);
 });
+if (state.phase === 'living') for (const sp of newcomers) game.sim.seed(sp);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 server.on('upgrade', (req, sock, head) => {
   const a = sameSite(req) && accountOf(req);
@@ -151,7 +156,9 @@ let last = Date.now();
 setInterval(() => {
   const now = Date.now(), dt = Math.min(0.5, (now - last) / 1000); last = now;
   game.tick(dt);
-  if (socks.size) game.send(null, { t: 'live', time: state.time, b: state.beings.map(b => [b.id, b.s, r2(b.x), r2(b.y), r2(b.z), r2(b.dir), Math.round(b.e), b.st]) });
+  // Each player is told only about the beings around them.
+  const rows = socks.size ? state.beings.map(b => [b.id, b.s, r2(b.x), r2(b.y), r2(b.z), r2(b.dir), Math.round(b.e), b.st, b.g ? r2(b.g[1]) : 1, b.g ? r2(b.g[4]) : -1]) : [];
+  for (const id of socks.keys()) { const p = game.live.get(id); if (!p) continue; const [x, z] = p.look || [p.x, p.z]; game.send(id, { t: 'live', time: state.time, b: rows.filter(r => (r[2] - x) ** 2 + (r[4] - z) ** 2 < 28900) }); }
 }, 200);
 setInterval(() => { if (game.live.size > 1) game.send(null, { t: 'ps', p: [...game.live].map(([id, p]) => [id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)]) }); }, 100);
 setInterval(save, 20e3);

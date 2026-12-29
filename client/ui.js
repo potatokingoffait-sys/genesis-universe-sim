@@ -3,7 +3,7 @@ import * as cat from '/shared/catalog.js';
 import { STATS, STAT_IDS, statValue } from '/shared/stats.js';
 import { RAWS } from '/shared/world.js';
 
-export const S = { me: null, players: [], world: null, species: [], cosmos: null, custom: { character: [], ability: [] }, objects: [], models: [], places: [], market: { designs: [], offers: [], quests: [], events: [] }, proposals: [], chronicle: [], audit: [] };
+export const S = { me: null, players: [], world: null, species: [], cosmos: null, custom: { character: [], ability: [] }, objects: [], models: [], places: [], lineage: [], market: { designs: [], offers: [], quests: [], events: [] }, proposals: [], chronicle: [], audit: [] };
 export const net = { send() {} };
 export const act = (t, o = {}) => net.send({ t, ...o });
 

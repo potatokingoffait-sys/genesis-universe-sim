@@ -8,6 +8,8 @@ import * as phys from '../shared/physics.js';
 import { rng } from './auth.js';
 import { drawSoul, dealAbilities, harmony, hourOf } from '../shared/soul.js';
 import { homeOf } from './earth.js';
+import { evolveYear } from './evolve.js';
+import { makeBeing, allNames } from './newborn.js';
 import { Sim, DIETS, MOTIONS, TEMPERS, SHAPES, nearest } from './sim.js';
 
 // Powers God can hand out. Nothing outside this list can be granted, and only God can grant.
@@ -30,7 +32,7 @@ const int = (v, lo, hi, what) => { num(v, lo, hi, what); need(Number.isInteger(v
 const one = (v, table, what) => { need(typeof v === 'string' && Object.hasOwn(table, v), `Choose a valid ${what}.`); return v; };
 
 export const freshState = () => ({
-  version: 4, sea: 0, earth: false, places: [], years: 0, now: null, objects: [], models: [], name: 'Unnamed World', phase: 'creation', god: null, godFrozen: false, time: 0.12,
+  version: 5, lineage: [], sea: 0, earth: false, places: [], years: 0, now: null, objects: [], models: [], name: 'Unnamed World', phase: 'creation', god: null, godFrozen: false, time: 0.12,
   accounts: {}, confirms: [], builders: {}, species: [], beings: [], custom: { character: [], ability: [] }, proposals: [],
   laws: { gravity: 1, day: 600, birth: 1, cap: 200, fate: true, frozen: false },
   designs: [], offers: [], quests: [], events: [],
@@ -48,7 +50,14 @@ export class Game {
     this.dirtyWorld = false; this.strokes = new Map();
     this.sim.solids.solidOf = o => PIECES[o.k]?.solid || modelBox(this.s.models.find(m => m.id === o.k));
     for (const a of Object.values(state.accounts)) if (a.name && !a.soul) a.soul = drawSoul(rng(a.seed + ':soul'), a.id, Object.values(state.accounts).filter(o => o.name && o !== a), a.abilities);   // players from before souls existed
+    this.keepBeingsComing();
     this.byId = new Map(state.objects.map(o => [o.id, o])); for (const o of state.objects) this.sim.solids.add(o);
+  }
+  // Every character belongs to one player, so the world makes new ones before the list can run out.
+  keepBeingsComing() {
+    const taken = new Set(Object.values(this.s.accounts).filter(a => a.name).map(a => a.character)), all = [...cat.characters, ...this.s.custom.character]; if (all.filter(c => !taken.has(c.id)).length >= 12) return;
+    const names = allNames(this.s.custom.character); for (let i = 0; i < 24; i++) this.s.custom.character.push(makeBeing(() => crypto.randomInt(2 ** 32) / 2 ** 32, names, this.s.phase === 'living' ? this.s.years + 1 : 0));
+    if (this.live.size) { this.push('custom'); this.log('New beings, never told of in any story, have entered the Codex.'); }
   }
   // Any change during creation clears the confirmations, because they cover only what was there.
   changedWorld(a) {
@@ -93,7 +102,7 @@ export class Game {
     }
     if (k === 'market') return { designs: s.designs, offers: s.offers, quests: s.quests, events: s.events };
     if (k === 'audit') return s.audit.slice(-80);
-    return s[k];   // species, cosmos, custom, proposals, chronicle
+    return s[k] || [];   // species, cosmos, custom, proposals, chronicle, lineage
   }
   push(k, to = null) { this.send(to, { t: 'slice', k, v: this.slice(k) }); }
   me(a) { this.send(a.id, { t: 'me', v: { id: a.id, bag: a.bag || {}, made: a.made || {}, named: Boolean(a.name), at: this.wakeAt(a) } }); }
@@ -102,7 +111,7 @@ export class Game {
   join(a) {
     const [sx, sz] = this.wakeAt(a); this.live.set(a.id, { x: sx, y: world.groundAt(this.w, sx, sz), z: sz, yaw: 0, pitch: 0, buffs: {}, cool: {}, walked: 0, communed: {} });
     this.me(a);
-    for (const k of ['world', 'species', 'cosmos', 'custom', 'market', 'proposals', 'chronicle', 'objects', 'models', 'places']) this.push(k, a.id);
+    for (const k of ['world', 'species', 'cosmos', 'custom', 'market', 'proposals', 'chronicle', 'objects', 'models', 'places', 'lineage']) this.push(k, a.id);
     if (this.isGod(a)) this.push('audit', a.id);
     this.push('players');
   }
@@ -140,6 +149,7 @@ export class Game {
   newYear() {
     const s = this.s; s.years++;
     if (s.now) { if (s.now.sea) s.sea -= s.now.sea; s.now = null; }
+    if (evolveYear(s, { log: m => this.log(m), id: p => this.id(p), place: (x, z) => { const n = this.nearPlace(x, z); return n.startsWith('near ') ? n.slice(5) : ''; } })) { this.push('species'); this.push('lineage'); }
     if (s.laws.fate && this.sim.rand() < 0.75) FATES[Math.floor(this.sim.rand() * FATES.length)].call(this, s);
     this.push('world');
   }
@@ -164,9 +174,11 @@ export class Game {
 }
 
 // Draws a new player's powers. The result is kept for good under their identity, so signing up again changes nothing.
-export function roll(seed, favours, others = [], pool = cat.abilities) {
+export function roll(seed, favours, others = [], legend = null, pool = cat.abilities) {
   const r = rng(seed), base = Object.fromEntries(STAT_IDS.map(s => [s, 3]));
-  for (let i = 0; i < 50; i++) base[STAT_IDS[Math.floor(r() * STAT_IDS.length)]]++;   // everyone gets the same total
+  // Everyone starts with the same total, so a teacher and a god are fair to play. The legend decides the shape: where the points tend to fall.
+  const w = STAT_IDS.map(s => (legend ? 0.35 + legend.stats[s] / (Object.values(legend.stats).reduce((a, b) => a + b, 0) / 10) : 1)), sum = w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < 50; i++) { let k = r() * sum, j = 0; while (j < 9 && (k -= w[j]) > 0) j++; base[STAT_IDS[j]]++; }
   const abilities = dealAbilities(r, pool, others);
   for (const f of favours) base[f] += 3;
   return { base, abilities };
@@ -198,20 +210,20 @@ const ACTIONS = {
     need(!Object.values(this.s.accounts).some(o => o.name?.toLowerCase() === name.toLowerCase()), 'That name is taken.');
     const c = this.character(m.character); need(c, 'Choose a character from the catalog.');
     const others = Object.values(this.s.accounts).filter(o => o.name), rival = others.find(o => o.character === c.id);
-    need(!rival || new Set(others.map(o => o.character)).size >= cat.characters.length + this.s.custom.character.length, `${c.name} is already ${rival?.name}. Every character belongs to one player, so choose another.`);
+    need(!rival, `${c.name} is already ${rival?.name}. Every character belongs to one player, so choose another.`);
     const gender = text(m.gender, 24, 'Gender'), role = one(m.role, ROLES, 'role');
     const look = /^#[0-9a-f]{6}$/i.test(m.look) ? m.look : '#ffb52e';
-    Object.assign(a, { name, gender, role, character: c.id, look, ...roll(a.seed, c.favours, others), xp: {}, bag: {}, made: {}, badges: [], grants: [], muted: false });
+    Object.assign(a, { name, gender, role, character: c.id, look, ...roll(a.seed, c.favours, others, c.legend), xp: {}, bag: {}, made: {}, badges: [], grants: [], muted: false });
     a.soul = drawSoul(rng(a.seed + ':soul'), a.id, others, a.abilities); const live = this.live.get(a.id), [hx, hz] = this.wakeAt(a); if (live) Object.assign(live, { x: hx, z: hz, y: world.groundAt(this.w, hx, hz) });
     this.log(`${name}, ${c.name}, has arrived.`);
     this.send(a.id, { t: 'rolled' });   // sent first, so the client shows the reveal before entering
-    this.me(a); this.push('players');
+    this.me(a); this.push('players'); this.keepBeingsComing();
   },
   pos(a, m, p) {
     if (!['x', 'y', 'z', 'yaw'].every(k => Number.isFinite(m[k]))) return;
     const x = Math.min(world.W, Math.max(0, m.x)), z = Math.min(world.D, Math.max(0, m.z)), y = Math.min(200, Math.max(-5, m.y));
     const d = Math.min(3, Math.hypot(x - p.x, z - p.z));
-    Object.assign(p, { x, y, z, yaw: m.yaw });
+    Object.assign(p, { x, y, z, yaw: m.yaw, look: Array.isArray(m.look) && m.look.length === 2 && m.look.every(Number.isFinite) ? m.look : null });
     if (!m.fly) p.walked += d;
     if (p.walked > 120) { p.walked = 0; this.train(a, 'speed', 4); this.train(a, 'endurance', 4); }
   },
@@ -306,7 +318,7 @@ const ACTIONS = {
     const p = this.live.get(a.id);
     const sp = { id: this.id('s'), by: a.id, size: m.size === undefined ? 1 : num(m.size, 0.4, 3, 'Size'), name: text(m.name, 28, 'Name', 2), character: c.id, shape: one(m.shape, SHAPES, 'body'), diet: one(m.diet, DIETS, 'food'),
       motion: one(m.motion, MOTIONS, 'movement'), temper: one(m.temper, TEMPERS, 'temperament'), color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff',
-      speed: int(m.speed, 1, 5, 'Speed'), life: int(m.life, 2, 120, 'Lifespan'), count: int(m.count, 1, 12, 'Starting number'), home: [p.x, p.y, p.z] };
+      speed: int(m.speed, 1, 5, 'Speed'), life: int(m.life, 2, 120, 'Lifespan'), count: int(m.count, 1, 12, 'Starting number'), home: [p.x, p.y, p.z], evolves: c.legend?.kind === 'animal' };
     this.s.species.push(sp);
     if (this.s.phase === 'living') this.sim.seed(sp);
     this.log(`${a.name} imagined the ${sp.name}.`); this.push('species');

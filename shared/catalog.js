@@ -17,6 +17,9 @@ Sacred & Mythic
   Heroes @strength,endurance
    Monster Slayers: Heracles, Perseus, Atalanta
    Voyagers: Odysseus, Jason, Aeneas
+  Olympians @magic,charisma
+   Rulers: Zeus, Poseidon, Hades
+   Wits and Messengers: Athena, Hermes, Apollo
   Creatures @strength,perception
    Hybrids: Centaur, Minotaur, Sphinx
    Winged: Pegasus, Harpy, Griffin
@@ -27,6 +30,14 @@ Sacred & Mythic
   Otherfolk @craft,endurance
    Makers: Brokkr, Sindri, Dvalin
    Giants: Frost Jotunn, Fire Jotunn, Skadi
+ Egyptian
+  Gods @magic,spirit
+   Sun and Dead: Ra, Anubis, Sekhmet
+   Mind and Magic: Thoth, Isis, Horus
+ Mesopotamian
+  Epic of Uruk @strength,endurance
+   Friends and Foes: Gilgamesh, Enkidu, Humbaba
+   Great Powers: Tiamat, Marduk, Ishtar
  African
   Orisha and Ancestors @spirit,charisma
    Storm and Iron: Shango, Oya, Ogun
@@ -93,6 +104,9 @@ Fictional
   Adventurers @speed,charisma
    Outlaws: Robin Hood, Zorro-style Masked Rider, The Scarlet Pimpernel
    Voyagers: Captain Nemo, Sinbad, Phileas Fogg
+  Arthurian @charisma,magic
+   Court: King Arthur, Lancelot, Guinevere
+   Enchanted: Merlin, Morgan le Fay, The Green Knight
  Original Fantasy
   Magic Users @magic,intellect
    Wizards: Rune Archivist, Star Mage, Hedge Wizard
@@ -122,6 +136,12 @@ Real World
   Animals @speed,perception
    Hunters: Tiger, Orca, Peregrine Falcon
    Herds: Elephant, Wildebeest, Bison
+   Great Beasts: Lion, Polar Bear, White Rhinoceros
+   Giants: Blue Whale, Giraffe, Saltwater Crocodile
+   Quick Ones: Cheetah, Horse, Red Kangaroo
+   Clever Ones: Chimpanzee, Octopus, Raven
+   Small Wonders: Honeybee, Monarch Butterfly, Poison Dart Frog
+   Old Ones: Giant Tortoise, Great White Shark, King Cobra
   Plants and Fungi @endurance,spirit
    Trees: Banyan, Redwood, Baobab
    Networks: Mycelium, Mangrove, Kelp Forest
@@ -377,10 +397,11 @@ function parse(text, kind) {
   return out;
 }
 
+import { legendOf } from './legends.js';
 export function makeEntry(kind, path, tag) {
   const e = { id: pathId(path), kind, name: path[4], path };
   if (kind === 'ability') { [e.stat, e.effect] = tag.split('/'); e.discipline = path[1]; }
-  else e.favours = tag.split(',');
+  else { e.legend = legendOf(e.name, tag.split(',')); e.favours = e.legend.top; }   // what a character is best at follows from its story
   return e;
 }
 
