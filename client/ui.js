@@ -3,7 +3,7 @@ import * as cat from '/shared/catalog.js';
 import { STATS, STAT_IDS, statValue } from '/shared/stats.js';
 import { RAWS } from '/shared/world.js';
 
-export const S = { me: null, players: [], world: null, species: [], cosmos: null, custom: { character: [], ability: [] }, objects: [], models: [], market: { designs: [], offers: [], quests: [], events: [] }, proposals: [], chronicle: [], audit: [] };
+export const S = { me: null, players: [], world: null, species: [], cosmos: null, custom: { character: [], ability: [] }, objects: [], models: [], places: [], market: { designs: [], offers: [], quests: [], events: [] }, proposals: [], chronicle: [], audit: [] };
 export const net = { send() {} };
 export const act = (t, o = {}) => net.send({ t, ...o });
 
@@ -21,7 +21,7 @@ export const pressed = v => ({ ariaPressed: String(Boolean(v)) });
 const lives = new Set();
 export function live(keys, draw, tag = 'div') {
   const el = h(tag), run = () => { const a = document.activeElement, i = el.contains(a) ? [...el.querySelectorAll('button')].indexOf(a) : -1; el.replaceChildren(...[draw()].flat(9).filter(Boolean)); if (i >= 0) el.querySelectorAll('button')[i]?.focus(); };
-  run(); lives.add({ el, keys, run, born: true }); return el;
+  run(); el.redraw = run; lives.add({ el, keys, run, born: true }); return el;
 }
 export function changed(key) { for (const l of lives) { if (l.el.isConnected) { l.born = false; if (l.keys.includes(key)) l.run(); } else if (!l.born) lives.delete(l); } }
 
@@ -29,7 +29,7 @@ export const myself = () => S.players.find(p => p.id === S.me?.id);
 export const isGod = () => Boolean(myself()?.god);
 export const can = g => isGod() || Boolean(myself()?.grants.includes(g));
 export const who = id => S.players.find(p => p.id === id)?.name || 'someone';
-export const findAbility = id => cat.abilityById.get(id) || S.custom.ability.find(a => a.id === id);
+export const findAbility = id => (id.startsWith('sig:') ? S.players.find(p => p.id === id.slice(4))?.soul?.signature : null) || cat.abilityById.get(id) || S.custom.ability.find(a => a.id === id);
 export const findCharacter = id => cat.characterById.get(id) || S.custom.character.find(a => a.id === id);
 export const entries = kind => [...(kind === 'ability' ? cat.abilities : cat.characters), ...S.custom[kind]];
 export const itemName = i => i.startsWith('it') ? S.market.designs.find(d => d.id === i)?.name || 'Lost item' : i[0].toUpperCase() + i.slice(1);
@@ -53,7 +53,8 @@ export function items(name, { only, none } = {}) {
 }
 
 // Five-level drilldown, used for picking a character and for browsing the codex.
-export function drill(kind, onPick) {
+export function drill(kind, onPick, { claim } = {}) {   // claim: characters that belong to another player cannot be picked
+  const owner = e => claim && S.players.find(p => p.character === e.id)?.name;
   const path = [], names = cat.LEVEL_NAMES[kind], box = h('div'); let chosen = null, find = '';
   const search = h('input', { type: 'search', placeholder: `Search ${entries(kind).length} ${kind === 'ability' ? 'abilities' : 'characters'}`, ariaLabel: 'Search the catalog', oninput() { find = search.value.trim().toLowerCase(); draw(); } });
   const choose = e => { chosen = e.id; path.splice(0, 9, ...e.path.slice(0, 4)); onPick(e); draw(); };
@@ -61,14 +62,14 @@ export function drill(kind, onPick) {
     const all = entries(kind);
     if (find) {
       const hits = all.filter(e => e.path.some(p => p.toLowerCase().includes(find))).slice(0, 60);
-      box.replaceChildren(h('div.drill', {}, hits.length ? hits.map(e => h('button', { type: 'button', ...pressed(chosen === e.id), onclick: () => choose(e) }, e.name, h('small', {}, e.path.slice(0, 2).join(', ')))) : h('p.soft', {}, 'Nothing matches. You can propose it in the Codex.'))); return;
+      box.replaceChildren(h('div.drill', {}, hits.length ? hits.map(e => h('button', { type: 'button', ...pressed(chosen === e.id), disabled: Boolean(owner(e)), onclick: () => choose(e) }, e.name, h('small', {}, owner(e) ? `taken by ${owner(e)}` : e.path.slice(0, 2).join(', ')))) : h('p.soft', {}, 'Nothing matches. You can propose it in the Codex.'))); return;
     }
     const at = all.filter(e => path.every((p, i) => e.path[i] === p)), d = path.length;
     const opts = [...new Set(at.map(e => e.path[d]))];
     box.replaceChildren(
       h('div.crumbs', {}, h('button', { type: 'button', onclick() { path.length = 0; draw(); } }, 'All'), path.map((p, i) => h('button', { type: 'button', onclick() { path.length = i + 1; draw(); } }, p))),
       h('p.soft', {}, `Level ${d + 1} of 5: ${names[d]}`),
-      h('div.drill', {}, opts.map(o => { const sub = at.filter(e => e.path[d] === o); return h('button', { type: 'button', ...pressed(d === 4 && chosen === sub[0].id), onclick() { if (d === 4) choose(sub[0]); else { path.push(o); draw(); } } }, o, d < 4 && h('small', {}, sub.length)); })));
+      h('div.drill', {}, opts.map(o => { const sub = at.filter(e => e.path[d] === o), mine = d === 4 && owner(sub[0]); return h('button', { type: 'button', disabled: Boolean(mine), ...pressed(d === 4 && chosen === sub[0].id), onclick() { if (d === 4) choose(sub[0]); else { path.push(o); draw(); } } }, o, d < 4 ? h('small', {}, sub.length) : mine && h('small', {}, `taken by ${mine}`)); })));
   }
   draw(); return h('div', {}, search, box);
 }

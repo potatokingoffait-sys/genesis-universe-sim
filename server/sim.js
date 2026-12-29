@@ -3,9 +3,9 @@ import { W, D, H, LANDS, landAt, groundAt } from '../shared/world.js';
 import { Solids, glows } from '../shared/pieces.js';
 
 export const DIETS = { light: 'Sunlight', dark: 'The night', mineral: 'Glowing things', hunt: 'Other beings', awe: 'Players nearby' };
-export const MOTIONS = { walk: 'Walks', float: 'Floats', fly: 'Flies high', phase: 'Passes through walls' };
+export const MOTIONS = { walk: 'Walks', float: 'Floats', fly: 'Flies high', swim: 'Swims', phase: 'Passes through walls' };
 export const TEMPERS = { wander: 'Wanderer', herd: 'Keeps with its kind', haunt: 'Haunts one place', guard: 'Guards its home' };
-export const SHAPES = { humanoid: 'Humanoid', beast: 'Beast', wisp: 'Wisp', machine: 'Machine', orb: 'Orb', serpent: 'Serpent' };
+export const SHAPES = { humanoid: 'Humanoid', beast: 'Beast', wisp: 'Wisp', machine: 'Machine', orb: 'Orb', serpent: 'Serpent', cat: 'Cat or bear', tusker: 'Elephant', bird: 'Bird', fish: 'Fish or whale', dragon: 'Dragon' };
 const PER_SPECIES = 24;
 
 export class Sim {
@@ -98,6 +98,7 @@ export class Sim {
     if (nx < 1 || nz < 1 || nx > W - 1 || nz > D - 1) { b.dir = Math.atan2(D / 2 - b.z, W / 2 - b.x) + (this.rand() - 0.5); return; }
     if (sp.motion === 'phase') { b.x = nx; b.z = nz; b.y += (groundAt(this.world, b.hx, b.hz) + 0.4 - b.y) * dt; return; }
     const sea = this.state.sea || 0, lift = sp.motion === 'fly' ? 7 : sp.motion === 'float' ? 1.2 : 0;
+    if (sp.motion === 'swim') { const bed = groundAt(this.world, nx, nz, H - 2); if (bed > sea - 1.4) { b.dir += 1.2 + this.rand() * 1.5; return; } b.x = nx; b.z = nz; b.y += (sea - 0.75 * (sp.size || 1) - b.y) * Math.min(1, dt * 3); return; }
     let g = groundAt(this.world, nx, nz, sp.motion === 'fly' ? H - 2 : b.y - lift + 1);
     const near = groundAt(this.world, b.x, b.z, sp.motion === 'fly' ? H - 2 : b.y - lift + 1), run = Math.hypot(nx - b.x, nz - b.z) || 1;
     // walkers turn back from cliffs and deep water; nothing but ghosts walks through walls

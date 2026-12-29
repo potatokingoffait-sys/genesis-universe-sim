@@ -1,7 +1,7 @@
 // The land: a smooth density field, not blocks. The server and every client run this same code,
 // so one short brush message shapes the ground identically everywhere.
 // w.d holds signed distance to the surface in millimetres (positive = inside the ground); w.m holds the material.
-export const W = 128, H = 64, D = 128, CHUNK = 16, FLOOR = 16, SEA_MAX = 40;
+export const W = 448, H = 56, D = 272, CHUNK = 16, FLOOR = 16, SEA_MAX = 30;
 const FAR = 4000;
 
 export const LANDS = [

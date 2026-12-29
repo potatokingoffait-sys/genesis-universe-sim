@@ -38,7 +38,7 @@ export const PIECES = {
 };
 export const FINISHES = { matte: 'Plaster', stone: 'Stone', brick: 'Brick', wood: 'Wood', tile: 'Tiles', metal: 'Metal', glass: 'Glass', glow: 'Glow' };
 const FINISH_RAW = { matte: 'clay', stone: 'stone', brick: 'clay', wood: 'wood', tile: 'clay', metal: 'metal', glass: 'sand', glow: 'ember' };
-export const MAX_OBJECTS = 3000, MAX_PARTS = 60;
+export const MAX_OBJECTS = 6000, MAX_PARTS = 60;
 export const rawOf = o => PIECES[o.k]?.raw || FINISH_RAW[o.f] || 'stone';
 export const glows = o => Boolean(PIECES[o.k]?.glow || o.f === 'glow');
 

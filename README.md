@@ -1,6 +1,6 @@
 # Genesis Universe
 
-A smooth, modelled 3D world its players create, as easy as placing blocks. It starts as a bare plain. Everyone sculpts and builds, the builders confirm, God locks it, and then ghosts, animals, machines and anything else the players imagined live there on their own.
+A walkable miniature Earth, with real coastlines, landmarks, animals and our own past. Players add whatever they dream of. Then God awakens the world, and from that moment its history is no longer ours: beings live, breed and die on their own, and every day is a year in which something new can happen.
 
 ## Run it
 
@@ -12,6 +12,15 @@ npm start
 ```
 
 Open http://localhost:3000. The first start prints a **God key**, also saved in `data/god.key`. Join, open the **God** panel, and enter it. The first account to do so is God for good, and the key stops working.
+
+## Update from an older version
+
+1. Stop the game with Ctrl+C.
+2. Unzip the new version into its own folder.
+3. Copy the `data` folder from the old folder into the new one. It holds your players, your God and your key.
+4. In the new folder run `npm install`, then `npm start`, and refresh the browser.
+
+A world from before version 4 is set aside in `data` as `before-earth-` files, and the Earth takes its place. Players keep their characters, abilities, stats and items.
 
 ## Put it on GitHub
 
@@ -53,13 +62,23 @@ Guests who then sign in with Google on the same device keep their character.
 
 ## How rerolling is prevented
 
-Abilities are computed from a secret plus the player's identity, so the same Google account always gets the same abilities, even if its record were deleted. A device that holds one character refuses a second account, and each network can create three new guests a day. Only scrambled (HMAC) versions of Google and device IDs are saved, never the email.
+Abilities are dealt once and kept under the player's identity, so signing up again with the same Google account returns the same character. A device that holds one character refuses a second account, and each network can create three new guests a day. Only scrambled (HMAC) versions of Google and device IDs are saved, never the email.
 
 **The limit:** a website cannot read a hardware ID. Someone with a second Google account *and* a second browser or device can still make a second character. Guest mode is weaker, since a private window looks like a new device. No web game can fully close this without phone or ID checks.
 
+## The starting Earth
+
+About 34 real places, 32 kinds of living and legendary beings, the Sun and eight planets, and a timeline from the Big Bang to today. It is a simplified miniature: coastlines are real (Natural Earth, public domain), while mountains, rivers, climates and buildings are placed by hand, and no countries or borders are drawn. Until God presses **Awaken the world**, time stands still at mid-morning. After that each day (10 minutes unless God changes it) is one year, and most years bring an event: a comet, a high sea, a truce, a year of plenty. God can switch these off.
+
+The **Atlas** shows the map, takes you anywhere on it, holds the timeline, and lets each player name five places. To start from a bare plain, set `WORLD=blank` before the first start.
+
+## No two players are the same
+
+Each character in the catalog belongs to one player. Each player also has a resonance (a frequency nobody else has), a talent that speeds up two stats, a signature ability of their own, and their own reach, length and recharge for every ability. Abilities are dealt from those nobody holds yet; as the world fills, two players share at most one of the four for as long as the catalog allows it. When two players whose frequencies form a musical interval stand together, their abilities rise a tier.
+
 ## Build
 
-While the world is being created you start in the **studio**, looking at it from above with four tools:
+Before the awakening you start in the **studio**, looking at it from above with four tools:
 
 | Tool | What it does |
 |---|---|
@@ -82,12 +101,12 @@ Set the **water level** in the World panel and anything dug below it fills.
 | G, R, S, X | | With a piece selected: move, turn, resize, delete |
 | Ctrl+Z, Shift+D | Ctrl+Z | Undo your own change, duplicate |
 | | F | Fly while building (Space up, Q down) |
-| | Z X C V, E | Use abilities, commune with a being |
+| | Z X C V B, E | Use abilities (B is your signature), commune with a being |
 | Enter, Esc | Enter, Esc | Chat, close or free the mouse |
 
 After the lock, left click harvests. The game is made for a computer with a mouse; there are no touch controls yet. If it feels slow, turn off shadows and grass in the World panel.
 
-Players can change or remove only their own pieces. God, and anyone given "Build after lock", can change everyone's. The land is shared, so undoing a stroke also resets anything done on that same spot since.
+Players can change or remove only their own pieces, not the landmarks. God, and anyone given "Build after lock", can change everyone's. The land is shared, so undoing a stroke also resets anything done on that same spot since.
 
 ## Use it with Blender
 
@@ -120,11 +139,11 @@ Players can propose entries in the Codex for God to approve. To add many at once
 ## Code
 
 ```
-server/   index.js (web and sockets), game.js (all rules), sim.js (living world), auth.js (identity), upload.js (model checks)
-shared/   catalog.js, stats.js, physics.js, world.js (land), pieces.js (model list), used by both sides
+server/   index.js (web and sockets), game.js (all rules), sim.js (living world), earth.js (the starting Earth), auth.js (identity), upload.js (model checks)
+shared/   catalog.js, stats.js, physics.js, world.js (land), pieces.js (model list), soul.js, history.js, used by both sides
 client/   main.js (controls), studio.js (building), scene.js (3D), models.js (built-in models),
-          skin.js (materials), panels.js, cosmos.js, ui.js
+          skin.js (materials), panels.js, atlas.js, cosmos.js, ui.js
 test/     npm test
 ```
 
-Saves are written every 20 seconds and when the server stops. To back up a world, copy the `data` folder. A world saved by the earlier cube version cannot be converted: it is kept in `data` as `v2-` files and a new plain begins, with players and their powers carried over.
+Saves are written every 20 seconds and when the server stops. To back up a world, copy the `data` folder. 

@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import { Game, UserError, freshState } from './game.js';
 import { sign, unsign, verifyGoogle, resolveAccount } from './auth.js';
 import { inspectModel } from './upload.js';
+import { createEarth } from './earth.js';
 import { emptyWorld } from '../shared/world.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,18 +30,21 @@ const SECRET = secretFile('server.secret', env.SERVER_SECRET), GOD_KEY = secretF
 const state = fs.existsSync(file('state.json')) ? JSON.parse(fs.readFileSync(file('state.json'))) : freshState();
 const land = emptyWorld();
 const landBytes = () => Buffer.concat([Buffer.from(land.d.buffer), Buffer.from(land.m.buffer)]);
-if (state.version < 3) {   // the old cube world cannot become smooth land, so keep it aside and start bare; players and powers carry over
-  for (const f of ['state.json', 'world.bin']) if (fs.existsSync(file(f))) fs.renameSync(file(f), file('v2-' + f));
-  Object.assign(state, { ...freshState(), accounts: state.accounts, god: state.god, name: state.name, nextAccount: state.nextAccount, custom: state.custom, cosmos: state.cosmos, designs: state.designs, audit: state.audit, chronicle: state.chronicle, next: state.next });
-} else if (fs.existsSync(file('world.bin'))) {
+const fresh = !fs.existsSync(file('state.json'));
+if (state.version < 4) {   // worlds from before the Earth are set aside whole; players, powers, designs and God carry over
+  for (const f of ['state.json', 'world.bin']) if (fs.existsSync(file(f))) fs.renameSync(file(f), file(`before-earth-${f}`));
+  Object.assign(state, { ...freshState(), accounts: state.accounts, god: state.god, name: state.name, nextAccount: state.nextAccount, custom: state.custom, designs: state.designs, models: (state.models || []).filter(m => m.file || m.parts), audit: state.audit, chronicle: state.chronicle, next: state.next });
+  if (env.WORLD !== 'blank') createEarth(state, land);
+} else if (fresh) { if (env.WORLD !== 'blank') createEarth(state, land); }
+else if (fs.existsSync(file('world.bin'))) {
   const b = zlib.inflateSync(fs.readFileSync(file('world.bin'))), n = land.d.byteLength;
   land.d.set(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + n))); land.m.set(b.subarray(n));
 }
 fs.mkdirSync(file('models'), { recursive: true });
 const put = (n, d) => { fs.writeFileSync(file(n + '.tmp'), d); fs.renameSync(file(n + '.tmp'), file(n)); };   // never leaves a half-written save
 function save() {
+  if (game.dirtyWorld || !fs.existsSync(file('world.bin'))) { game.dirtyWorld = false; put('world.bin', zlib.deflateSync(landBytes(), { level: 3 })); }
   put('state.json', JSON.stringify(state));
-  if (game.dirtyWorld) { game.dirtyWorld = false; put('world.bin', zlib.deflateSync(landBytes(), { level: 3 })); }
 }
 
 // ---------- Web server ----------

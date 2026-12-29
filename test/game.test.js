@@ -6,6 +6,9 @@ import { resolveAccount, verifyGoogle, sign, unsign, rng } from '../server/auth.
 import { emptyWorld, sculpt, density, groundAt, W, H, D, FLOOR } from '../shared/world.js';
 import { Solids, PIECES } from '../shared/pieces.js';
 import { inspectModel } from '../server/upload.js';
+import { createEarth, SEA, MOST_COMMON } from '../server/earth.js';
+import { harmony, hourOf } from '../shared/soul.js';
+import { PAST } from '../shared/history.js';
 import { characters, abilities, EFFECTS } from '../shared/catalog.js';
 import { STATS, guide, statValue } from '../shared/stats.js';
 import * as P from '../shared/physics.js';
@@ -156,7 +159,7 @@ test('guide ranks a useful stat first; bad input never crashes the rules', () =>
 });
 test('sculpting is exact, stays in the world, and can be undone', () => {
   const { g, ps: [a, b] } = setup(), c = emptyWorld(), start = Buffer.from(g.w.d.slice().buffer); let n = 0;
-  for (const mode of ['raise', 'mountain', 'lower', 'smooth', 'flatten', 'blob', 'tunnel', 'paint']) for (const x of [0, 40, 127]) g.handle(a, { t: 'sculpt', mode, x, y: FLOOR, z: x, r: 8, s: 1, mat: 2, h: 20, stroke: 1 });
+  for (const mode of ['raise', 'mountain', 'lower', 'smooth', 'flatten', 'blob', 'tunnel', 'paint']) for (const x of [0, 40, 271]) g.handle(a, { t: 'sculpt', mode, x, y: FLOOR, z: x, r: 8, s: 1, mat: 2, h: 20, stroke: 1 });
   assert.ok(g.w.d.every(v => v >= -4000 && v <= 4000)); for (let x = 0; x < W; x += 9) for (let z = 0; z < D; z += 9) { const y = groundAt(g.w, x, z); assert.ok(y >= 0.5 && y < H, `ground at ${x},${z} is ${y}`); assert.ok(Math.abs(density(g.w, x, y, z)) < 60); }
   assert.throws(() => g.handle(b, { t: 'unsculpt' }), /Nothing/); g.handle(a, { t: 'unsculpt' }); assert.ok(start.equals(Buffer.from(g.w.d.buffer)), 'undo restores the land exactly');
   const op = { mode: 'mountain', x: 30.123, y: 16, z: 33.9, r: 9, s: .7, mat: 4, h: 0 }, w1 = emptyWorld(); for (let i = 0; i < 20; i++) { sculpt(w1, op); sculpt(c, op); } assert.deepEqual(w1.d, c.d); assert.ok(groundAt(c, 30, 34) > 25, 'mountains grow'); void n;
@@ -177,4 +180,31 @@ test('uploads: only safe, self-contained models', () => {
   const glb = j => { let t = JSON.stringify(j); while (t.length % 4) t += ' '; const b = Buffer.alloc(20 + t.length); b.writeUInt32LE(0x46546c67, 0); b.writeUInt32LE(2, 4); b.writeUInt32LE(b.length, 8); b.writeUInt32LE(t.length, 12); b.writeUInt32LE(0x4e4f534a, 16); b.write(t, 20); return b; };
   const ok = { asset: { version: '2.0' }, nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ count: 300 }] }; assert.equal(inspectModel(glb(ok)), 100);
   for (const bad of [Buffer.from('hello'), glb({ ...ok, images: [{ uri: 'https://spy.example/x.png' }] }), glb({ ...ok, extensionsRequired: ['KHR_draco_mesh_compression'] }), glb({ ...ok, accessors: [{ count: 9e6 }] }), glb({})]) assert.throws(() => inspectModel(bad));
+});
+
+test('no two players are alike', () => {
+  const { g, ps } = setup(1), all = [ps[0]];
+  assert.throws(() => { const a = resolveAccount(g.s, SECRET, { device: 'zz', ipKey: 'zz', guestAllowed: true }); g.join(a); g.handle(a, { t: 'born', name: 'Copy', gender: 'x', role: 'Builder', character: characters[0].id }); }, /belongs to one player/);
+  for (let i = 1; i < 120; i++) { const a = resolveAccount(g.s, SECRET, { device: 'u' + i, ipKey: 'u' + i, guestAllowed: true }); g.join(a); g.handle(a, { t: 'born', name: 'Soul' + i, gender: 'x', role: 'Mystic', character: characters[i].id }); all.push(a); }
+  const uniq = f => assert.equal(new Set(all.map(f)).size, all.length); uniq(a => a.character); uniq(a => a.soul.hz); uniq(a => a.soul.talent.name); uniq(a => a.soul.signature.name); uniq(a => [...a.abilities].sort().join()); uniq(a => JSON.stringify(a.soul.tune));
+  let most = 0, none = 0; for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) { const n = all[i].abilities.filter(x => all[j].abilities.includes(x)).length; most = Math.max(most, n); none += n === 0; } console.log(`   120 players: at most ${most} shared abilities between any two; ${Math.round(none / 71.4)}% of pairs share none`); assert.ok(most <= 1);
+  const first = all.slice(0, 25).flatMap(a => a.abilities); assert.equal(new Set(first).size, first.length, 'the first 25 players share nothing');
+  assert.equal(harmony(200, 400), 'octave'); assert.equal(harmony(200, 300), 'fifth'); assert.equal(harmony(200, 290), null); assert.equal(hourOf(0), 'dawn'); assert.equal(hourOf(.25), 'midday'); assert.equal(hourOf(.76), 'midnight');
+  const a = all[1]; g.handle(a, { t: 'use', ability: a.soul.signature.id }); assert.throws(() => g.handle(all[2], { t: 'use', ability: a.soul.signature.id }), /do not have/);
+});
+test('the starting Earth is whole, and its history changes after the awakening', () => {
+  const state = freshState(), land = emptyWorld(); createEarth(state, land); const out = [], g = new Game(state, land, 'KEY', (t, m) => out.push(m)); g.sim.rand = rng('years');
+  assert.ok(state.objects.length > 900 && state.places.length > 30 && state.species.length > 30); for (const p of state.places) { const y = groundAt(land, p.x, p.z); assert.ok(y > SEA - .2, `${p.name} is under water at ${y}`); }
+  assert.ok(state.objects.every(o => PIECES[o.k] && o.p.every(Number.isFinite) && o.p[0] > 0 && o.p[0] < W && o.p[2] > 0 && o.p[2] < D && o.s.every(v => v >= .05 && v <= 12))); MOST_COMMON.forEach((A, i) => assert.ok(P.atom(i + 1, A - i - 1).stable, `Z ${i + 1}`)); assert.deepEqual(P.crowded(state.cosmos.star, state.cosmos.planets), []);
+  assert.ok(state.cosmos.planets.length === 8 && Math.abs(P.planet(state.cosmos.planets[2], state.cosmos.star).gravity - 9.8) < .2); assert.ok(PAST.every(e => e.length === 3 && e.every(Boolean)));
+  const a = resolveAccount(state, SECRET, { device: 'g', ipKey: 'g', guestAllowed: true }); g.join(a); g.handle(a, { t: 'born', name: 'Zeno', gender: 'God', role: 'Mystic', character: characters.find(c => c.name === 'Odin').id }); g.handle(a, { t: 'ascend', key: 'KEY' });
+  const t0 = state.time; g.tick(.2); assert.equal(state.time, t0, 'time waits'); assert.equal(state.beings.length, 0); g.handle(a, { t: 'lock' }); const born = state.beings.length; assert.ok(born > 100); state.laws.day = 60; const sea = state.sea;
+  for (let i = 0; i < 5 * 60 * 14; i++) g.tick(.2); console.log(`   14 years: ${born} beings became ${state.beings.length}, ${new Set(state.beings.map(b => b.s)).size} of ${state.species.length} species alive;`, state.chronicle.filter(e => e.y > 1).slice(-4).map(e => `Year ${e.y}: ${e.m}`).join(' '));
+  assert.ok(state.years >= 13 && state.chronicle.some(e => e.y > 1)); assert.ok(state.sea - sea < 1); assert.ok(new Set(state.beings.map(b => b.s)).size > 24); g.handle(a, { t: 'forge', Z: 79, N: 118 }); assert.ok(state.cosmos.elements.Au);
+  g.handle(a, { t: 'sign', name: 'Home', x: 50, z: 50 }); assert.throws(() => g.handle(a, { t: 'sign', name: 'home', x: 5, z: 5 }), /already/);
+});
+
+test('no code is lost behind a comment', async () => {
+  const fs = await import('node:fs'), root = new URL('..', import.meta.url);
+  for (const dir of ['client', 'server', 'shared']) for (const f of fs.readdirSync(new URL(dir + '/', root)).filter(f => f.endsWith('.js'))) fs.readFileSync(new URL(`${dir}/${f}`, root), 'utf8').split('\n').forEach((l, i) => { const m = l.match(/\s\/\/ (.*)$/); if (m && /;\s*$|\)\s*\{|=>/.test(m[1])) assert.fail(`${dir}/${f}:${i + 1} ${m[1].slice(0, 80)}`); });
 });

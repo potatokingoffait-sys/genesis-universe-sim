@@ -6,6 +6,8 @@ import * as world from '../shared/world.js';
 import { modelBox, PIECES, FINISHES, MAX_OBJECTS, MAX_PARTS, rawOf } from '../shared/pieces.js';
 import * as phys from '../shared/physics.js';
 import { rng } from './auth.js';
+import { drawSoul, dealAbilities, harmony, hourOf } from '../shared/soul.js';
+import { homeOf } from './earth.js';
 import { Sim, DIETS, MOTIONS, TEMPERS, SHAPES, nearest } from './sim.js';
 
 // Powers God can hand out. Nothing outside this list can be granted, and only God can grant.
@@ -28,9 +30,9 @@ const int = (v, lo, hi, what) => { num(v, lo, hi, what); need(Number.isInteger(v
 const one = (v, table, what) => { need(typeof v === 'string' && Object.hasOwn(table, v), `Choose a valid ${what}.`); return v; };
 
 export const freshState = () => ({
-  version: 3, sea: 0, objects: [], models: [], name: 'Unnamed World', phase: 'creation', god: null, godFrozen: false, time: 0.12,
+  version: 4, sea: 0, earth: false, places: [], years: 0, now: null, objects: [], models: [], name: 'Unnamed World', phase: 'creation', god: null, godFrozen: false, time: 0.12,
   accounts: {}, confirms: [], builders: {}, species: [], beings: [], custom: { character: [], ability: [] }, proposals: [],
-  laws: { gravity: 1, day: 600, birth: 1, cap: 200, frozen: false },
+  laws: { gravity: 1, day: 600, birth: 1, cap: 200, fate: true, frozen: false },
   designs: [], offers: [], quests: [], events: [],
   cosmos: { elements: {}, star: null, planets: [], home: null, galaxy: null },
   chronicle: [], audit: [], next: 1,
@@ -45,6 +47,7 @@ export class Game {
     this.sim = new Sim(state, blocks, m => this.log(m));
     this.dirtyWorld = false; this.strokes = new Map();
     this.sim.solids.solidOf = o => PIECES[o.k]?.solid || modelBox(this.s.models.find(m => m.id === o.k));
+    for (const a of Object.values(state.accounts)) if (a.name && !a.soul) a.soul = drawSoul(rng(a.seed + ':soul'), a.id, Object.values(state.accounts).filter(o => o.name && o !== a), a.abilities);   // players from before souls existed
     this.byId = new Map(state.objects.map(o => [o.id, o])); for (const o of state.objects) this.sim.solids.add(o);
   }
   // Any change during creation clears the confirmations, because they cover only what was there.
@@ -71,44 +74,46 @@ export class Game {
   creating(a, grant) { need(this.s.phase === 'creation' || this.can(a, grant), 'The world is locked.'); }
   living() { need(this.s.phase === 'living', 'This opens once the world is locked.'); }
 
-  log(m) { const e = { at: Date.now(), m }; this.s.chronicle.push(e); this.s.chronicle.splice(0, this.s.chronicle.length - 200); this.send(null, { t: 'log', e }); }
+  log(m) { const e = { at: Date.now(), m, ...(this.s.phase === 'living' ? { y: this.s.years + 1 } : {}) }; this.s.chronicle.push(e); this.s.chronicle.splice(0, this.s.chronicle.length - 200); this.send(null, { t: 'log', e }); }
   audit(a, m) { this.s.audit.push({ at: Date.now(), who: a.name, m }); this.s.audit.splice(0, this.s.audit.length - 500); if (this.s.god) this.push('audit', this.s.god); }
 
-  ability(id) { return cat.abilityById.get(id) || this.s.custom.ability.find(a => a.id === id); }
+  ability(id) { if (typeof id === 'string' && id.startsWith('sig:')) return this.s.accounts[id.slice(4)]?.soul?.signature; return cat.abilityById.get(id) || this.s.custom.ability.find(a => a.id === id); }
   character(id) { return cat.characterById.get(id) || this.s.custom.character.find(a => a.id === id); }
-  abilitiesOf(a) { return a.abilities.map(i => this.ability(i)).filter(Boolean); }
+  abilitiesOf(a) { return [...a.abilities.map(i => this.ability(i)), a.soul?.signature].filter(Boolean); }
 
   // ---------- State sent to clients ----------
   slice(k) {
     const s = this.s;
     if (k === 'players') return Object.values(s.accounts).filter(a => a.name).map(a => ({
-      id: a.id, name: a.name, gender: a.gender, role: a.role, character: a.character, look: a.look, abilities: a.abilities,
+      id: a.id, name: a.name, gender: a.gender, role: a.role, character: a.character, look: a.look, abilities: a.abilities, soul: a.soul,
       base: a.base, xp: a.xp, badges: a.badges, grants: a.grants, muted: a.muted, banned: a.banned, god: s.god === a.id, online: this.live.has(a.id) }));
     if (k === 'world') {
       const builders = Object.keys(s.builders);
-      return { name: s.name, phase: s.phase, sea: s.sea, laws: s.laws, time: s.time, confirms: s.confirms, needed: Math.floor(builders.length / 2) + 1, builders: builders.length, hasGod: Boolean(s.god) };
+      return { name: s.name, phase: s.phase, sea: s.sea, laws: s.laws, time: s.time, confirms: s.confirms, needed: builders.length ? Math.floor(builders.length / 2) + 1 : 0, earth: s.earth, years: s.years, now: s.now, builders: builders.length, hasGod: Boolean(s.god) };
     }
     if (k === 'market') return { designs: s.designs, offers: s.offers, quests: s.quests, events: s.events };
     if (k === 'audit') return s.audit.slice(-80);
     return s[k];   // species, cosmos, custom, proposals, chronicle
   }
   push(k, to = null) { this.send(to, { t: 'slice', k, v: this.slice(k) }); }
-  me(a) { this.send(a.id, { t: 'me', v: { id: a.id, bag: a.bag || {}, made: a.made || {}, named: Boolean(a.name) } }); }
+  me(a) { this.send(a.id, { t: 'me', v: { id: a.id, bag: a.bag || {}, made: a.made || {}, named: Boolean(a.name), at: this.wakeAt(a) } }); }
 
+  wakeAt(a) { if (a.last) return a.last; if (!this.s.earth) return [world.W / 2, world.D / 2]; return homeOf(this.w, this.character(a.character)?.path[1]) || [world.W / 2, world.D / 2]; }
   join(a) {
-    this.live.set(a.id, { x: world.W / 2, y: world.groundAt(this.w, world.W / 2, world.D / 2), z: world.D / 2, yaw: 0, pitch: 0, buffs: {}, cool: {}, walked: 0, communed: {} });
+    const [sx, sz] = this.wakeAt(a); this.live.set(a.id, { x: sx, y: world.groundAt(this.w, sx, sz), z: sz, yaw: 0, pitch: 0, buffs: {}, cool: {}, walked: 0, communed: {} });
     this.me(a);
-    for (const k of ['world', 'species', 'cosmos', 'custom', 'market', 'proposals', 'chronicle', 'objects', 'models']) this.push(k, a.id);
+    for (const k of ['world', 'species', 'cosmos', 'custom', 'market', 'proposals', 'chronicle', 'objects', 'models', 'places']) this.push(k, a.id);
     if (this.isGod(a)) this.push('audit', a.id);
     this.push('players');
   }
-  leave(a) { this.live.delete(a.id); this.push('players'); }
+  leave(a) { const p = this.live.get(a.id); if (p && a.name) a.last = [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]; this.live.delete(a.id); this.push('players'); }
 
   give(a, item, n) { a.bag[item] = (a.bag[item] || 0) + n; if (a.bag[item] <= 0) delete a.bag[item]; }
   take(a, item, n) { need(Object.hasOwn(a.bag, item) && a.bag[item] >= n, `You need ${n} ${this.itemName(item)}.`); this.give(a, item, -n); }
   itemName(i) { return i.startsWith('it') ? this.s.designs.find(d => d.id === i)?.name || 'item' : i; }
   item(v) { need(typeof v === 'string' && (world.RAWS.includes(v) || this.s.designs.some(d => d.id === v)), 'Choose a valid item.'); return v; }
   train(a, stat, xp) {
+    const t = a.soul?.talent; if (t) xp = Math.round(xp * (1 + (t.fast === stat ? t.by : t.second === stat ? t.also : 0) / 100) * 10) / 10;
     const was = statValue(a, stat); a.xp[stat] = (a.xp[stat] || 0) + xp;
     const now = statValue(a, stat);
     if (now > was) { this.send(a.id, { t: 'toast', m: `${STATS[stat].name} is now ${now}.` }); if (tierOf(now) > tierOf(was)) this.log(`${a.name} reached tier ${tierOf(now)} ${STATS[stat].name}.`); }
@@ -124,12 +129,22 @@ export class Game {
 
   tick(dt) {   // called five times a second
     const s = this.s;
-    if (!s.laws.frozen) s.time = (s.time + dt / s.laws.day) % 1;
+    // Time stands still at mid-morning while the world is being made, so builders can see.
+    if (!s.laws.frozen && s.phase === 'living') { const was = s.time; s.time = (s.time + dt / s.laws.day) % 1; if (s.time < was) this.newYear(); }
     if (s.phase === 'living' && !s.laws.frozen) this.sim.step(dt, [...this.live.values()], s.time);
     const now = Date.now();
     for (const e of s.events.filter(e => e.open && e.ends < now)) this.closeEvent(e, false);
     if (this.playersDirty) { this.playersDirty = false; this.push('players'); }
   }
+  // Each day in the world is one of its years. Most years, something happens that never happened to us.
+  newYear() {
+    const s = this.s; s.years++;
+    if (s.now) { if (s.now.sea) s.sea -= s.now.sea; s.now = null; }
+    if (s.laws.fate && this.sim.rand() < 0.75) FATES[Math.floor(this.sim.rand() * FATES.length)].call(this, s);
+    this.push('world');
+  }
+  dryLand() { for (let i = 0; i < 60; i++) { const x = 8 + this.sim.rand() * (world.W - 16), z = 8 + this.sim.rand() * (world.D - 16), y = world.groundAt(this.w, x, z); if (y > this.s.sea + 0.7 && y < 30 && !this.s.objects.some(o => Math.hypot(o.p[0] - x, o.p[2] - z) < 7 && !(PIECES[o.k]?.cat === 'nature')) && ![...this.live.values()].some(p => Math.hypot(p.x - x, p.z - z) < 14)) return [x, y, z]; } return null; }
+  nearPlace(x, z) { let best = null, d = 1e9; for (const p of this.s.places) { const q = Math.hypot(p.x - x, p.z - z); if (q < d) { d = q; best = p; } } return best && d < 60 ? `near ${best.name}` : 'far from anywhere'; }
   closeEvent(e, done) {
     e.open = false;
     for (const [id, n] of Object.entries(e.given)) {
@@ -148,18 +163,32 @@ export class Game {
   }
 }
 
-// Rolls the powers for a new player. Same seed, same result, forever.
-export function roll(seed, favours, pool = cat.abilities) {
+// Draws a new player's powers. The result is kept for good under their identity, so signing up again changes nothing.
+export function roll(seed, favours, others = [], pool = cat.abilities) {
   const r = rng(seed), base = Object.fromEntries(STAT_IDS.map(s => [s, 3]));
   for (let i = 0; i < 50; i++) base[STAT_IDS[Math.floor(r() * STAT_IDS.length)]]++;   // everyone gets the same total
-  const domains = [...new Set(pool.map(a => a.path[0]))], got = [];
-  while (got.length < 4) {   // four abilities from four different domains
-    const d = domains.splice(Math.floor(r() * domains.length), 1)[0], inD = pool.filter(a => a.path[0] === d);
-    got.push(inD[Math.floor(r() * inD.length)].id);
-  }
+  const abilities = dealAbilities(r, pool, others);
   for (const f of favours) base[f] += 3;
-  return { base, abilities: got };
+  return { base, abilities };
 }
+
+// What can happen in a year of the new history.
+const FATES = [
+  function bounty(s) { s.now = { k: 'bounty', name: 'Year of Plenty', text: 'Every harvest is doubled.' }; this.log('A Year of Plenty begins. Every harvest is doubled.'); },
+  function aurora(s) { s.now = { k: 'aurora', name: 'The Long Aurora', text: 'Communing teaches three times as much.' }; this.log('The Long Aurora covers the whole sky. Beings are easier to understand.'); },
+  function peace(s) { for (const b of s.beings) b.calm = s.laws.day * 0.8; s.now = { k: 'peace', name: 'The Great Truce', text: 'Hunters and prey rest side by side.' }; this.log('The Great Truce: hunters and prey rest side by side this year.'); },
+  function tide(s) { if (!s.sea) return; s.sea += 0.6; s.now = { k: 'tide', name: 'The High Sea', text: 'The sea has risen over the lowest shores.', sea: 0.6 }; this.log('The High Sea: water rises over the lowest shores for a year.'); },
+  function comet(s) {
+    const at = this.dryLand(); if (!at || s.objects.length >= MAX_OBJECTS) return; const [x, y, z] = at;
+    for (const op of [{ mode: 'lower', x, y, z, r: 5, s: 1, mat: 9, h: 0 }, { mode: 'lower', x, y, z, r: 3, s: 0.6, mat: 11, h: 0 }]) { world.sculpt(this.w, op); this.send(null, { t: 'sculpt', op }); }
+    this.dirtyWorld = true; const o = { ...this.piece({ k: 'crystals', p: [x, world.groundAt(this.w, x, z) - 0.05, z], q: [0, 0, 0, 1], s: [1.2, 1.2, 1.2], c: '#8fd8ff', f: 'matte' }), id: this.id('b'), by: 'fate' };
+    s.objects.push(o); this.byId.set(o.id, o); this.sim.solids.add(o); this.send(null, { t: 'obj', add: [o], by: 'fate' }); this.log(`A comet has fallen ${this.nearPlace(x, z)} and left a field of star crystal.`);
+  },
+  function rebirth(s) {
+    const few = s.species.map(sp => [sp, this.sim.count(sp.id)]).filter(([, n]) => n < 4).sort((a, b) => a[1] - b[1])[0]; if (!few) return;
+    this.sim.seed(few[0], 4); this.log(few[1] ? `The ${few[0].name} are born in great number this year.` : `The ${few[0].name}, thought to be gone for ever, have returned.`);
+  },
+];
 
 const ACTIONS = {
   // ---------- Identity ----------
@@ -168,9 +197,12 @@ const ACTIONS = {
     const name = text(m.name, 20, 'Name', 2);
     need(!Object.values(this.s.accounts).some(o => o.name?.toLowerCase() === name.toLowerCase()), 'That name is taken.');
     const c = this.character(m.character); need(c, 'Choose a character from the catalog.');
+    const others = Object.values(this.s.accounts).filter(o => o.name), rival = others.find(o => o.character === c.id);
+    need(!rival || new Set(others.map(o => o.character)).size >= cat.characters.length + this.s.custom.character.length, `${c.name} is already ${rival?.name}. Every character belongs to one player, so choose another.`);
     const gender = text(m.gender, 24, 'Gender'), role = one(m.role, ROLES, 'role');
     const look = /^#[0-9a-f]{6}$/i.test(m.look) ? m.look : '#ffb52e';
-    Object.assign(a, { name, gender, role, character: c.id, look, ...roll(a.seed, c.favours), xp: {}, bag: {}, made: {}, badges: [], grants: [], muted: false });
+    Object.assign(a, { name, gender, role, character: c.id, look, ...roll(a.seed, c.favours, others), xp: {}, bag: {}, made: {}, badges: [], grants: [], muted: false });
+    a.soul = drawSoul(rng(a.seed + ':soul'), a.id, others, a.abilities); const live = this.live.get(a.id), [hx, hz] = this.wakeAt(a); if (live) Object.assign(live, { x: hx, z: hz, y: world.groundAt(this.w, hx, hz) });
     this.log(`${name}, ${c.name}, has arrived.`);
     this.send(a.id, { t: 'rolled' });   // sent first, so the client shows the reveal before entering
     this.me(a); this.push('players');
@@ -259,7 +291,7 @@ const ACTIONS = {
     this.s.phase = 'living';
     if (!this.s.beings.length) for (const sp of this.s.species) this.sim.seed(sp);
     this.audit(a, m.force ? 'Forced the world lock' : 'Locked the world');
-    this.log(`${this.s.name} is locked. It lives on its own now.`);
+    this.log(this.s.earth && !this.s.years ? `${this.s.name} has awakened. History as we knew it ends here, and the dream begins.` : `${this.s.name} is awake. It lives on its own now.`);
     this.push('world');
   },
   unlock(a) {
@@ -272,7 +304,7 @@ const ACTIONS = {
     need(this.can(a, 'beings') || this.s.species.filter(s => s.by === a.id).length < 4, 'You can create four species.');
     const c = this.character(m.character); need(c, 'Choose what it is from the catalog.');
     const p = this.live.get(a.id);
-    const sp = { id: this.id('s'), by: a.id, name: text(m.name, 28, 'Name', 2), character: c.id, shape: one(m.shape, SHAPES, 'body'), diet: one(m.diet, DIETS, 'food'),
+    const sp = { id: this.id('s'), by: a.id, size: m.size === undefined ? 1 : num(m.size, 0.4, 3, 'Size'), name: text(m.name, 28, 'Name', 2), character: c.id, shape: one(m.shape, SHAPES, 'body'), diet: one(m.diet, DIETS, 'food'),
       motion: one(m.motion, MOTIONS, 'movement'), temper: one(m.temper, TEMPERS, 'temperament'), color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff',
       speed: int(m.speed, 1, 5, 'Speed'), life: int(m.life, 2, 120, 'Lifespan'), count: int(m.count, 1, 12, 'Starting number'), home: [p.x, p.y, p.z] };
     this.s.species.push(sp);
@@ -293,6 +325,13 @@ const ACTIONS = {
     this.sim.seed(sp); this.audit(a, `Seeded ${sp.count} ${sp.name}`); this.log(`New ${sp.name} have appeared.`);
   },
 
+  sign(a, m, p) {   // name a place, for everyone's map
+    need(!a.muted, 'You are muted.'); need(this.can(a, 'moderate') || this.s.places.filter(o => o.by === a.id).length < 5, 'You can name five places.'); need(this.s.places.length < 400, 'The map is full.');
+    const x = num(m.x ?? p.x, 0, world.W, 'x'), z = num(m.z ?? p.z, 0, world.D, 'z'), name = text(m.name, 28, 'Name', 2); need(!this.s.places.some(o => o.name.toLowerCase() === name.toLowerCase()), 'That name is on the map already.');
+    this.s.places.push({ id: this.id('n'), by: a.id, name, text: typeof m.text === 'string' && m.text.trim() ? text(m.text, 160, 'Description') : '', when: this.s.phase === 'living' ? `Year ${this.s.years + 1}` : 'Before the dawn', x, y: Math.max(this.s.sea, world.groundAt(this.w, x, z)), z }); this.log(`${a.name} named ${name}.`); this.push('places');
+  },
+  unsign(a, m) { const o = this.s.places.find(q => q.id === m.id); need(o, 'That place is gone.'); if (o.by !== a.id) { this.must(a, 'moderate'); this.audit(a, `Removed the name ${o.name}`); } this.s.places = this.s.places.filter(q => q !== o); this.push('places'); },
+
   // ---------- Living in the world ----------
   harvest(a, m, p) {
     this.living(); let raw, k, x, y, z;
@@ -307,32 +346,33 @@ const ACTIONS = {
     if (this.harvested.size > 20000) for (const [i, t] of this.harvested) if (t <= now) this.harvested.delete(i);
     this.harvested.set(k, now + HARVEST_WAIT);
     let n = 1 + Math.floor(statValue(a, 'strength') / 10);
-    if (p.buffs.gather > now) n *= 2;
+    if (p.buffs.gather > now) n *= 2; if (this.s.now?.k === 'bounty') n *= 2;
     this.give(a, raw, n); this.train(a, 'strength', 2); this.train(a, 'endurance', 1); this.me(a);
     this.send(a.id, { t: 'got', item: raw, n, x, y, z });
   },
   use(a, m, p) {
-    const ab = a.abilities.includes(m.ability) && this.ability(m.ability); need(ab, 'You do not have that ability.');
-    const now = Date.now(), tier = tierOf(statValue(a, ab.stat));
-    need((p.cool[ab.id] || 0) <= now, `${ab.name} is recharging.`);
-    const wait = 24e3 - tier * 2e3, lasts = 6e3 + tier * 3e3;
-    p.cool[ab.id] = now + wait; p.buffs[ab.effect] = now + lasts;
-    let hit = 0;
-    if (this.s.phase === 'living') {
-      const near = this.s.beings.filter(b => Math.hypot(b.x - p.x, b.z - p.z) < 6 + tier * 3);
-      if (ab.effect === 'calm') for (const b of near) { b.calm = lasts / 1000 * 2; hit++; }
-      if (ab.effect === 'vigor') for (const b of near) { b.e = Math.min(100, b.e + 8 * tier); hit++; }
-      if (ab.effect === 'strike') { const b = nearest(near, p, 30); if (b) { b.e -= 10 * tier; b.dir = Math.atan2(b.z - p.z, b.x - p.x); hit = 1; } }
+    const ab = this.abilitiesOf(a).find(o => o.id === m.ability); need(ab, 'You do not have that ability.');
+    const now = Date.now(), s = a.soul, tune = s.tune[ab.id] || { reach: 100, lasts: 100, rest: 100 }; need((p.cool[ab.id] || 0) <= now, `${ab.name} is recharging.`);
+    // a player's own hour, and another player whose frequency harmonises with theirs, each lift the power by one tier
+    let tier = tierOf(statValue(a, ab.stat)), chord = null; if (this.s.phase === 'living' && hourOf(this.s.time) === s.hour) tier++;
+    for (const [id, o] of this.live) { const other = this.s.accounts[id]; if (id === a.id || !other?.soul || Math.hypot(o.x - p.x, o.z - p.z) > 14) continue; const h = harmony(s.hz, other.soul.hz); if (h) { chord = `${other.name} (${h})`; tier++; break; } }
+    const wait = Math.round((26e3 - tier * 2e3) * tune.rest / 100), lasts = Math.round((6e3 + tier * 3e3) * tune.lasts / 100), reach = (6 + tier * 3) * tune.reach / 100;
+    p.cool[ab.id] = now + wait; let hit = 0; const effects = [ab.effect, ab.effect2].filter(Boolean);
+    for (const e of effects) {
+      p.buffs[e] = now + lasts; if (this.s.phase !== 'living') continue; const near = this.s.beings.filter(b => Math.hypot(b.x - p.x, b.z - p.z) < reach);
+      if (e === 'calm') for (const b of near) { b.calm = Math.max(b.calm, lasts / 1000 * 2); hit++; }
+      if (e === 'vigor') for (const b of near) { b.e = Math.min(100, b.e + 8 * tier); hit++; }
+      if (e === 'strike') { const b = nearest(near, p, 40); if (b) { b.e -= 10 * tier; b.dir = Math.atan2(b.z - p.z, b.x - p.x); hit++; } }
     }
     this.train(a, ab.stat, 6);
-    this.send(null, { t: 'used', by: a.id, ability: ab.id, effect: ab.effect, tier, lasts, wait, hit });
+    this.send(null, { t: 'used', by: a.id, ability: ab.id, effects, tier: Math.min(7, tier), lasts, wait, hit, chord });
   },
   commune(a, m, p) {
     this.living();
     const b = this.s.beings.find(o => o.id === m.id); need(b && Math.hypot(b.x - p.x, b.z - p.z) < 10, 'It is too far away.');
     const now = Date.now(); need((p.communed[b.s] || 0) <= now, 'Its kind has nothing more to say just yet.');
     p.communed[b.s] = now + 30e3; b.calm = 6;
-    this.train(a, 'spirit', 6); this.train(a, 'perception', 4);
+    const glow = this.s.now?.k === 'aurora' ? 3 : 1; this.train(a, 'spirit', 6 * glow); this.train(a, 'perception', 4 * glow);
     const sp = this.s.species.find(s => s.id === b.s);
     const mood = b.e < 25 ? 'is starving' : b.e > 85 ? 'is thriving' : b.age > sp.life * 45 ? 'is old and calm' : 'watches you closely';
     this.send(a.id, { t: 'toast', m: `The ${sp.name} ${mood}. Energy ${Math.round(b.e)}, ${this.sim.count(b.s)} alive.` });
@@ -417,8 +457,7 @@ const ACTIONS = {
   },
 
   // ---------- Atoms to galaxies ----------
-  forge(a, m) {
-    this.creating(a, 'cosmos');
+  forge(a, m) {   // stays open after the lock: the stars stop at iron, so the heavier elements are left to the players
     const Z = int(m.Z, 1, 118, 'Protons'), at = phys.atom(Z, int(m.N, 0, 200, 'Neutrons'));
     need(at.stable, `${at.symbol}-${at.A} will not last. ${at.verdict}.`);
     need(!this.s.cosmos.elements[at.symbol], `${at.symbol} is already forged.`);
@@ -490,7 +529,7 @@ const ACTIONS = {
   },
   law(a, m) {
     this.must(a, 'laws'); const l = this.s.laws;
-    const v = { gravity: () => num(m.v, 0.1, 3, 'Gravity'), day: () => int(m.v, 60, 86400, 'Day length'), birth: () => num(m.v, 0, 5, 'Birth rate'), cap: () => int(m.v, 0, 400, 'Being limit'), frozen: () => m.v === true };
+    const v = { gravity: () => num(m.v, 0.1, 3, 'Gravity'), day: () => int(m.v, 60, 86400, 'Day length'), birth: () => num(m.v, 0, 5, 'Birth rate'), cap: () => int(m.v, 0, 400, 'Being limit'), fate: () => m.v === true, frozen: () => m.v === true };
     one(m.k, v, 'law'); l[m.k] = v[m.k](); this.audit(a, `Set ${m.k} to ${l[m.k]}`); this.push('world');
   },
   time(a, m) { this.must(a, 'laws'); this.s.time = num(m.v, 0, 0.999, 'Time'); this.push('world'); },

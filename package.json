@@ -1,6 +1,6 @@
 {
   "name": "genesis-universe",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "A modelled 3D world its players create, lock, and then watch come alive.",
   "private": true,
   "type": "module",

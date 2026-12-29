@@ -71,7 +71,7 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 10px
 .pieces { display: flex; gap: 4px; overflow-x: auto; scrollbar-color: var(--line) transparent; } .piece { flex: 0 0 82px; padding: 0 2px 6px; font-size: 12px; line-height: 1.15; text-align: center; } .piece img, .piece .cube { display: block; width: 64px; height: 64px; margin: 0 auto; } .piece .cube { display: grid; place-items: center; font: 26px Jersey; }
 #tray .sw { width: 26px; height: 26px; padding: 0; border: 0; } #tray .sw[aria-pressed=true] { outline: 3px solid #fff; outline-offset: -1px; } .slide { display: flex; align-items: center; gap: 8px; margin-left: 8px; white-space: nowrap; font-size: 13px; } .slide input { width: 96px; margin: 0; }
 .tick { display: flex; gap: 8px; align-items: center; font-size: 14px; } .tick input { margin: 0; flex: none; } .land { padding: 0 0 4px; width: 66px; font-size: 11px; line-height: 1.15; } .land i { display: block; height: 22px; margin-bottom: 3px; }
-#feed { bottom: 10px; } body:not(.walk) #feed { bottom: auto; top: 104px; } body:not(.walk) #lines { max-height: 74px; } body.walk #dock { width: min(620px, calc(100vw - 720px)); }
+#feed { bottom: 10px; } body:not(.walk) #feed { bottom: auto; top: 104px; } body:not(.walk) #lines { max-height: 74px; } #status { max-width: 300px; } body.walk #dock { width: min(620px, calc(100vw - 720px)); }
 .open #dock { left: 10px; transform: none; width: calc(100vw - 490px); } .open #feed { display: none; }
 @media (max-width: 1150px) { body.walk #dock { width: calc(100vw - 20px); } body.walk #feed, #powers { bottom: 230px; } }
 @media (max-width: 900px) { .open #dock { display: none; } #tabs button { padding: 6px 9px; font-size: 14px; } }

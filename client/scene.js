@@ -21,7 +21,7 @@ export class View {
   constructor(canvas, fine) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.r.toneMapping = THREE.NeutralToneMapping; this.r.toneMappingExposure = .92; this.r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(65, 1, .08, 1400); this.cam.rotation.order = 'YXZ'; this.scene.fog = new THREE.Fog(0, 90, 420);
+    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(65, 1, .1, 2400); this.cam.rotation.order = 'YXZ'; this.scene.fog = new THREE.Fog(0, 90, 420);
     this.sun = new THREE.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; Object.assign(this.sun.shadow, { bias: -.0004, normalBias: .05 });
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x6b5a4c, .5); this.lamp = new THREE.PointLight(0xffdca0, 0, 30, 1.4); this.scene.add(this.sun, this.sun.target, this.hemi, this.lamp);
     this.glowLights = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffb060, 0, 16, 1.6); this.scene.add(l); return l; });
@@ -33,12 +33,13 @@ export class View {
         void main(){ vec3 v = normalize(d); vec3 c = v.y > 0. ? mix(low, top, pow(clamp(v.y*1.5,0.,1.), .62)) : mix(low, under, pow(clamp(-v.y*2.2,0.,1.), .5)); float a = max(dot(v, sun), 0.);
         c += disc * (.22*pow(a, 24.) + .1*pow(a, 5.)) * (.25+.75*day);
         if (v.y > .02) { vec2 q = v.xz/(v.y+.22)*1.5 + uTime*.004; float f = smoothstep(.5,.78, fb(q)); float l = smoothstep(.4,.9, fb(q + sun.xz*.12)); c = mix(c, mix(vec3(1.), low*.8, l*.7)*(.12+.88*day) + disc*.12*pow(a,4.), f*smoothstep(.02,.22,v.y)*.8); }
-        c += disc * show * smoothstep(.9988,.9993,a) * 3.; gl_FragColor = vec4(c, 1.);
+        c += disc * show * smoothstep(.9988,.9993,a) * 3.;
+        vec3 mo = normalize(vec3(-sun.x, -sun.y, sun.z*.6)); float q = dot(v, mo); if (q > .99) { float md = smoothstep(.99935,.99945,q); vec3 t = normalize(cross(mo, vec3(0.,1.,0.))); vec2 mp = vec2(dot(v,t), dot(v,cross(t,mo)))*140.; c += show*(1.-day)*(vec3(.9,.92,.85)*md*(.72+.4*fb(mp+9.)) + vec3(.16,.19,.28)*smoothstep(.993,1.,q)); } gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
         }` });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 20), skyMat); this.scene.add(this.sky);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 20), skyMat); this.scene.add(this.sky);
     this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), skyMat)); this.pmrem = new THREE.PMREMGenerator(this.r); this.envAt = -9;
-    const sp = []; for (let i = 0; i < 1800; i++) { const y = rand(i) * 1.2 - .2, a = rand(i + 5000) * 6.283, r = Math.sqrt(1 - Math.min(1, y * y)); sp.push(Math.cos(a) * r * 850, y * 850, Math.sin(a) * r * 850); }
+    const sp = []; for (let i = 0; i < 1800; i++) { const y = rand(i) * 1.2 - .2, a = rand(i + 5000) * 6.283, r = Math.sqrt(1 - Math.min(1, y * y)); sp.push(Math.cos(a) * r * 1800, y * 1800, Math.sin(a) * r * 1800); }
     this.stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)), new THREE.PointsMaterial({ color: 0xffffff, size: 1.9, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false, toneMapped: false })); this.scene.add(this.stars);
     // water reads a height map of the land, so it is clear in the shallows and foams at the shore
     this.tops = new Uint16Array(W * D); this.topMap = new THREE.DataTexture(this.tops, W, D, THREE.RedFormat, THREE.HalfFloatType); this.topMap.minFilter = this.topMap.magFilter = THREE.LinearFilter;
@@ -49,7 +50,7 @@ export class View {
         .replace('#include <color_fragment>', `vec2 uv = (wp.xz + .5) / vec2(${W}., ${D}.); float ins = step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.); float dep = mix(12., sea - texture2D(tops, uv).r, ins); float deep = smoothstep(0., 7., dep);
           diffuseColor.rgb = mix(vec3(.12,.52,.52), vec3(.012,.10,.19), deep); float foam = smoothstep(.55,.0,dep + .32*(fb(wp.xz*1.3 + uTime*.12)-.5)*2. - .12*sin(uTime*.9 + wp.x*.2)) * smoothstep(.36,.6, fb(wp.xz*3. - uTime*.08)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.92,.97,1.), foam*.85); diffuseColor.a = max(mix(.42,.93,deep), foam);`)
         .replace('#include <normal_fragment_maps>', `vec2 w1 = wp.xz*.35 + uTime*.05, w2 = wp.xz*1.2 - uTime*.09; float e=.12, fadeN = 1./(1.+vViewPosition.z*.03); vec2 dn = vec2(fb(w1+vec2(e,0.))-fb(w1-vec2(e,0.)), fb(w1+vec2(0.,e))-fb(w1-vec2(0.,e)))*1.6 + vec2(n(w2+vec2(e,0.))-n(w2-vec2(e,0.)), n(w2+vec2(0.,e))-n(w2-vec2(0.,e)))*.35; normal = normalize((viewMatrix * vec4(normalize(vec3(-dn.x*fadeN, 1., -dn.y*fadeN)),0.)).xyz);`); };
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), wm); this.water.position.set(W / 2, 0, D / 2); this.water.visible = false; this.scene.add(this.water);
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2), wm); this.water.position.set(W / 2, 0, D / 2); this.water.visible = false; this.scene.add(this.water);
 
     this.chunks = new Map(); this.dirty = new Set(); this.kinds = new Map(); this.beings = new Map(); this.people = new Map();
     this.objs = new Map(); this.buckets = new Map(); this.stale = new Set(); this.files = new Map(); this.loose = new Map(); this.models = [];
@@ -81,7 +82,7 @@ export class View {
       for (let i = 0; i < 8; i++) { if (c[i] <= 0) continue; const a = x + (i & 1), q = y + (i >> 1 & 1), d = z + (i >> 2), id = w.m[index(a, q, d)] || 1, L = LANDS[id], C = LC[id], t = L.steep ? steep : 0, S = L.steep === 4 ? ROCK : LC[5]; r += C.r * (1 - t) + S.r * t; g += C.g * (1 - t) + S.g * t; b += C.b * (1 - t) + S.b * t; glow += L.glow || 0; bare += id === 1; grass += id === 2 || id === 3 || id === 10; s++; }
       let occ = 0; for (const h of [.8, 1.8, 3.2]) occ += Math.min(1, Math.max(0, (density(w, px + nx * h, py + ny * h, pz + nz * h) + h * 780) / (h * 1300))); const ao = 1 - .26 * occ;
       ids[(x - x0) + n * ((z - z0) + n * (y + 1))] = pos.length / 3; pos.push(px, py, pz); nor.push(nx, ny, nz); color.push(r / s * ao, g / s * ao, b / s * ao); mask.push(ny > .7 ? bare / s : 0, glow / s, 0);
-      if (grass / s > .6 && ny > .84 && x >= x0 + 1 && z >= z0 + 1) for (let i = 0; i < 3; i++) { const R = x * 71 + z * 1311 + i * 17 + y, u = rand(R) - .5, v = rand(R + .5) - .5; tufts.push(px + u, py - (u * nx + v * nz) / ny - .03, pz + v, rand(R + 1), r / s, g / s, b / s); }
+      if (grass / s > .6 && ny > .84 && x >= x0 + 1 && z >= z0 + 1) for (let i = 0; i < 2; i++) { const R = x * 71 + z * 1311 + i * 17 + y, u = rand(R) - .5, v = rand(R + .5) - .5; tufts.push(px + u, py - (u * nx + v * nz) / ny - .03, pz + v, rand(R + 1), r / s, g / s, b / s); }
     }
     const quad = (a, b, d, e, flip) => { if (a < 0 || b < 0 || d < 0 || e < 0) return; if (flip) idx.push(a, e, d, a, d, b); else idx.push(a, b, d, a, d, e); };
     for (let y = -1; y < H; y++) for (let z = cz ? z0 + 1 : z0; z < z0 + n; z++) for (let x = cx ? x0 + 1 : x0; x < x0 + n; x++) {
@@ -104,7 +105,7 @@ export class View {
   add(o) { const old = this.objs.get(o.id); if (old) this.stale.add(this.bucket(old)); this.objs.set(o.id, o); this.solids.add(o); if (PIECES[o.k]) this.stale.add(this.bucket(o)); else this.showLoose(o); }
   del(id) { const o = this.objs.get(id); if (!o) return; this.objs.delete(id); this.solids.remove(id); if (PIECES[o.k]) this.stale.add(this.bucket(o)); else { const m = this.loose.get(id); if (m) this.scene.remove(m); this.loose.delete(id); } }
   rebuild() {
-    if (!this.stale.size) return; const lists = new Map([...this.stale].map(k => [k, []])); for (const o of this.objs.values()) if (PIECES[o.k]) lists.get(this.bucket(o))?.push(o);
+    if (!this.stale.size) return; const lists = new Map([...this.stale].map(k => [k, []])); const f = this.culled, far = f?.r ** 2; for (const o of this.objs.values()) if (PIECES[o.k] && (!f || (o.p[0] - f.x) ** 2 + (o.p[2] - f.z) ** 2 < far * (o.k === 'flowers' || o.k === 'fern' || o.k === 'bush' ? .3 : 1))) lists.get(this.bucket(o))?.push(o);
     for (const [key, list] of lists) {
       let m = this.buckets.get(key); if (m && (list.length > m.userData.max || !list.length)) { this.scene.remove(m); m.dispose(); this.buckets.delete(key); m = null; } if (!list.length) continue;
       if (!m) { const [k, f] = key.split('|'), max = Math.ceil(list.length * 1.5) + 8; m = new THREE.InstancedMesh(pieceGeometry(k), this.mat(f), max); m.userData.max = max; m.castShadow = f !== 'glass'; m.receiveShadow = true; m.frustumCulled = false; this.scene.add(m); this.buckets.set(key, m); }
@@ -147,18 +148,26 @@ export class View {
     this.sun.color.set(up < 0 ? '#aebcff' : starColor).lerp(new THREE.Color('#ff9a5c'), up > 0 ? dusk * .7 : 0); this.sun.intensity = up < 0 ? 1.7 * (1 - day) : 4.2 * day + .1; this.hemi.intensity = 1.5 - 1.0 * day; this.hemi.color.copy(u.low.value).lerp(new THREE.Color('#8f9fe0'), (1 - day) * .6);
     if (Math.abs(t - this.envAt) > .012 && this.fine !== undefined) { this.envAt = t; u.show.value = 0; const e = this.pmrem.fromScene(this.envScene, .03); u.show.value = 1; this.env?.dispose(); this.env = e; this.scene.environment = e.texture; this.scene.environmentIntensity = .75; }
   }
+  // Name signs float over places; far ones stay hidden so the view is not crowded.
+  setPlaces(list) { for (const s of this.signs || []) { this.scene.remove(s); s.material.map.dispose(); s.material.dispose(); } this.signs = list.map(p => { const s = label(p.name); s.material.color.set(p.by === 'past' ? '#ffffff' : '#a8ffe0'); s.userData.p = p; s.visible = false; this.scene.add(s); return s; }); }
+  showPlaces(f) { const c = this.cam.position; for (const s of this.signs || []) { const p = s.userData.p, d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z); s.visible = d < 58 && d > 5; if (s.visible) { const k = Math.max(.7, d * .045); s.scale.set(2.6 * k, .41 * k, 1); s.position.set(p.x, p.y + 4.2 + k, p.z); s.material.opacity = Math.min(1, (58 - d) / 14); } } void f; }
   setSea(v) { this.water.visible = v > 0; this.water.position.y = v; if (this.seaU) this.seaU.value = v; else this.seaWait = v; }
 
   frame(dt, sight, light, focus, span) {
-    let budget = this.dirty.size > 20 ? 8 : 4; for (const k of this.dirty) { if (!budget--) break; this.dirty.delete(k); this.mesh(k); }
-    this.rebuild(); TIME.value += dt; if (this.seaWait !== undefined && this.seaU) { this.seaU.value = this.seaWait; this.seaWait = undefined; } if (this.seaU) this.seaU.value = this.water.position.y;
-    const c = this.cam.position; this.sky.position.copy(c); this.stars.position.copy(c); this.lamp.position.copy(c); this.lamp.intensity = light ? 70 : 0;
+    const c = this.cam.position; let budget = this.dirty.size > 20 ? 60 : 8; const t0 = performance.now(), until = t0 + Math.min(400, Math.max(14, (t0 - (this.seen || t0)) * .6)); this.seen = t0;
+    // build land in slices, nearest first; a slow computer gets longer ones, so land keeps up with travel
+    if (this.dirty.size > budget * 2) { const near = [...this.dirty].map(k => { const [a, b] = k.split(',').map(Number); return [k, (a * CHUNK + 8 - focus.x) ** 2 + (b * CHUNK + 8 - focus.z) ** 2]; }).sort((a, b) => a[1] - b[1]); for (const [k] of near.slice(0, budget)) { this.dirty.delete(k); this.mesh(k); if (performance.now() > until) break; } } else for (const k of this.dirty) { if (!budget-- || performance.now() > until) break; this.dirty.delete(k); this.mesh(k); }
+    // Draw only what is near: pieces and land beyond the haze are skipped, and refreshed as the view moves.
+    const reach = Math.max(this.fine ? 115 : 85, c.distanceTo(focus) * 1.7), q = this.culled; if (!q || Math.hypot(q.x - focus.x, q.z - focus.z) > 10 || Math.abs(reach / q.r - 1) > .2) { this.culled = { x: focus.x, z: focus.z, r: reach }; for (const o of this.objs.values()) if (PIECES[o.k]) this.stale.add(this.bucket(o)); }
+    this.rebuild(); this.showPlaces(focus); TIME.value += dt; if (this.seaWait !== undefined && this.seaU) { this.seaU.value = this.seaWait; this.seaWait = undefined; } if (this.seaU) this.seaU.value = this.water.position.y;
+    this.sky.position.copy(c); this.stars.position.copy(c); this.lamp.position.copy(c); this.lamp.intensity = light ? 70 : 0;
     const s = this.sun.shadow; if (this.span !== span) { this.span = span; const q = s.camera; q.left = q.bottom = -span; q.right = q.top = span; q.near = 1; q.far = 260; q.updateProjectionMatrix(); s.mapSize.set(2048, 2048); }
     const px = span * 2 / 2048, f = focus.clone(); f.set(Math.round(f.x / px / 8) * px * 8, Math.round(f.y), Math.round(f.z / px / 8) * px * 8); this.sun.target.position.copy(f); this.sun.position.copy(f).addScaledVector(this.sunDir, 130);
     const near = (this.lit || []).map(o => [o, (o.p[0] - c.x) ** 2 + (o.p[2] - c.z) ** 2]).sort((a, b) => a[1] - b[1]); this.glowLights.forEach((l, i) => { const o = near[i]?.[0]; l.intensity = o ? 9 + this.night * 26 : 0; if (o) { l.position.set(o.p[0], o.p[1] + (o.k === 'fire' ? .9 : 2.2) * o.s[1], o.p[2]); l.color.set(o.c); } });
-    for (const list of this.chunks.values()) if (list[1]) list[1].visible = this.fine && (list[1].userData.at[0] - c.x) ** 2 + (list[1].userData.at[1] - c.z) ** 2 < 4200;
+    const haze = (this.scene.fog.far + 24) ** 2; for (const [key, list] of this.chunks) { const [a, b] = key.split(',').map(Number); list[0].visible = (a * CHUNK + 8 - c.x) ** 2 + (b * CHUNK + 8 - c.z) ** 2 < haze; }
+    for (const list of this.chunks.values()) if (list[1]) list[1].visible = this.fine && (list[1].userData.at[0] - c.x) ** 2 + (list[1].userData.at[1] - c.z) ** 2 < 3000;
     const k = Math.min(1, dt * 7), o = this._o ||= new THREE.Object3D(), now = TIME.value; for (const v of this.kinds.values()) v.mesh.count = 0;
-    for (const b of this.beings.values()) { const v = this.kinds.get(b.s); if (!v || v.mesh.count >= 64) continue; b.x += (b.tx - b.x) * k; b.y += (b.ty - b.y) * k; b.z += (b.tz - b.z) * k; b.dir += Math.atan2(Math.sin(b.tdir - b.dir), Math.cos(b.tdir - b.dir)) * k; const walk = v.s.motion === 'walk'; o.position.set(b.x, b.y + (walk ? Math.abs(Math.sin(now * 7 + b.id)) * .05 : Math.sin(now * 2 + b.id) * .16 + .1), b.z); o.rotation.set(0, -b.dir, walk ? Math.sin(now * 7 + b.id) * .03 : 0); o.scale.setScalar(.85 + b.e / 330); o.updateMatrix(); v.mesh.setMatrixAt(v.mesh.count++, o.matrix); }
+    for (const b of this.beings.values()) { const v = this.kinds.get(b.s); if (!v || v.mesh.count >= 64) continue; if ((b.tx - focus.x) ** 2 + (b.tz - focus.z) ** 2 > this.culled.r ** 2) { b.x = b.tx; b.y = b.ty; b.z = b.tz; continue; } b.x += (b.tx - b.x) * k; b.y += (b.ty - b.y) * k; b.z += (b.tz - b.z) * k; b.dir += Math.atan2(Math.sin(b.tdir - b.dir), Math.cos(b.tdir - b.dir)) * k; const walk = v.s.motion === 'walk', swim = v.s.motion === 'swim'; o.position.set(b.x, b.y + (walk ? Math.abs(Math.sin(now * 7 + b.id)) * .05 : swim ? Math.sin(now * 1.3 + b.id) * .3 : Math.sin(now * 2 + b.id) * .16 + .1), b.z); o.rotation.set(0, -b.dir, walk ? Math.sin(now * 7 + b.id) * .03 : swim ? Math.cos(now * 1.3 + b.id) * .18 : 0); o.scale.setScalar((.85 + b.e / 330) * (v.s.size || 1)); o.updateMatrix(); v.mesh.setMatrixAt(v.mesh.count++, o.matrix); }
     for (const v of this.kinds.values()) { v.mesh.instanceMatrix.needsUpdate = true; if (v.mesh.material.depthTest === sight) { v.mesh.material.depthTest = !sight; v.mesh.renderOrder = sight ? 9 : 0; } }
     for (const g of this.people.values()) if (g.t) { g.position.lerp(new THREE.Vector3(...g.t), k); g.rotation.y = g.t[3] + Math.PI / 2; g.visible = Math.hypot(g.position.x - c.x, g.position.y + 1.6 - c.y, g.position.z - c.z) > .9; }
     this.r.render(this.scene, this.cam);

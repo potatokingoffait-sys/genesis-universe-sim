@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { View } from './scene.js';
 import * as studio from './studio.js';
 import { S, net, act, h, toast, changed, pressed, myself, can, findAbility, findCharacter, drill, field, input, select, form, statBars, itemName } from './ui.js';
-import { PANELS, abilityCard, advice } from './panels.js';
+import { PANELS, abilityCard, advice, soulCard } from './panels.js';
 import { W, H, D, LANDS, FLOOR, sculpt, patch, density, groundAt, landAt } from '/shared/world.js';
 import { PIECES } from '/shared/pieces.js';
 import { GRID } from './skin.js';
@@ -24,23 +24,23 @@ async function start() {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, device: remember.get() }) }), j = await r.json();
     if (!r.ok) { err.textContent = j.error; return; } remember.set(j.device); connect();
   };
-  card(title(), h('p', { style: 'font-size:18px' }, 'A bare plain, waiting. Build a world together, lock it, and see what it does without you.'), g,
+  card(title(), h('p', { style: 'font-size:18px' }, 'A small copy of our own Earth, with our own past. Wake it up, and history becomes yours to dream.'), g,
     cfg.guests && h('button.main', { type: 'button', onclick: () => login({}) }, 'Play on this device'), err,
-    h('p.soft', {}, `One person, one character. Your ${cfg.googleClientId ? 'Google account and device decide' : 'device decides'} your abilities, so signing up again gives you the same ones. We store only scrambled versions of those IDs.`));
+    h('p.soft', {}, `One person, one character. Your ${cfg.googleClientId ? 'Google account and device decide' : 'device decides'} your abilities, so signing up again changes nothing. No two players are ever the same. We store only scrambled versions of those IDs.`));
   if (cfg.googleClientId) document.head.append(h('script', { src: 'https://accounts.google.com/gsi/client', async: true, onload() { google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: r => login({ credential: r.credential }) }); google.accounts.id.renderButton(g, { theme: 'filled_blue', size: 'large' }); }, onerror() { err.textContent = 'Google sign-in could not load. Check your connection.'; } }));
 }
 function creator() {
   let pick = null; const chosen = h('p', {}, 'Choose a character to continue.');
   const role = select('role', Object.entries(ROLES).map(([r, s]) => [r, `${r} (${s.map(x => STATS[x].name).join(', ')})`]));
   card(h('h2', {}, 'Who are you?'),
-    h('div.stack', {}, drill('character', e => { pick = e; chosen.textContent = `${e.name}. Favours ${e.favours.map(x => STATS[x].name).join(' and ')}.`; }), chosen),
+    h('div.stack', {}, drill('character', e => { pick = e; chosen.textContent = `${e.name}. Favours ${e.favours.map(x => STATS[x].name).join(' and ')}. It will be yours alone.`; }, { claim: true }), chosen),
     form([field('Name', input('name', { minLength: 2, maxLength: 20 })), field('Gender', input('gender', { maxLength: 24, placeholder: 'Any words you like', list: 'genders' })), h('datalist', { id: 'genders' }, ['Woman', 'Man', 'Non-binary', 'Genderless', 'Shapeshifter'].map(v => h('option', { value: v }))), field('Role', role), field('Color', h('input', { name: 'look', type: 'color', value: '#ff7a59' }))],
       d => pick ? act('born', { ...d, character: pick.id }) : toast('Choose a character first.', true), 'Reveal my abilities'),
     h('p.soft', {}, 'Abilities and starting stats are dealt at random, once.'));
 }
 function reveal() {
   const p = myself(); if (!p) return;
-  card(h('h2', {}, `${p.name}, this is what you carry`), h('div.grid', { style: 'margin:16px 0' }, p.abilities.map(a => abilityCard(findAbility(a), p))), statBars(p, ROLES[p.role]), h('h3', {}, 'Grow this first'), h('div.list', {}, advice(p, 1)), h('button.main', { type: 'button', style: 'margin-top:18px', onclick: enter }, 'Enter the world'));
+  card(h('h2', {}, `${p.name}, this is what you carry`), h('div.grid', { style: 'margin:16px 0' }, [...p.abilities, 'sig:' + p.id].map(a => abilityCard(findAbility(a), p))), soulCard(p), h('p'), statBars(p, ROLES[p.role]), h('h3', {}, 'Grow this first'), h('div.list', {}, advice(p, 1)), h('button.main', { type: 'button', style: 'margin-top:18px', onclick: enter }, 'Enter the world'));
 }
 
 // ---------- Connection ----------
@@ -73,13 +73,13 @@ const cool = {};
 function take(m) {
   if (m.t === 'slice') {
     S[m.k] = m.v;
-    if (m.k === 'species') view.setSpecies(m.v); if (m.k === 'objects') view.setObjects(m.v); if (m.k === 'models') { view.setModels(m.v); studio.draw(); }
+    if (m.k === 'species') view.setSpecies(m.v); if (m.k === 'objects') view.setObjects(m.v); if (m.k === 'places') view.setPlaces(m.v); if (m.k === 'models') { view.setModels(m.v); studio.draw(); }
     if (m.k === 'chronicle') { $('lines').replaceChildren(); m.v.slice(-6).forEach(e => line(e.m, 'world')); }
-    if (m.k === 'players') { view.setPeople(m.v, S.me?.id); if (!playing) { if (wantReveal) { wantReveal = false; reveal(); } else if (S.me?.named && gate.dataset.at !== 'reveal') enter(); } drawPowers(); const b = playing && studio.allowed(); if (playing && b !== could) { could = b; studio.modeChanged(); } }
+    if (m.k === 'players') { view.setPeople(m.v, S.me?.id); if (!playing) { if (!S.me.named && !gate.dataset.at) { gate.dataset.at = 'create'; creator(); } else if (wantReveal) { wantReveal = false; reveal(); } else if (S.me?.named && gate.dataset.at !== 'reveal') enter(); } drawPowers(); const b = playing && studio.allowed(); if (playing && b !== could) { could = b; studio.modeChanged(); } }
     if (m.k === 'world') { time = m.v.time; view.setSea(m.v.sea); GRID.value = m.v.phase === 'creation' ? 1 : 0; if (playing) { status(); if (was !== m.v.phase) { was = m.v.phase; if (!studio.allowed() && mode === 'studio') setMode('walk'); studio.modeChanged(); } } }
     if (m.k === 'cosmos' && S.world) sky();
     changed(m.k);
-  } else if (m.t === 'me') { S.me = m.v; if (!m.v.named && !gate.dataset.at) { gate.dataset.at = 'create'; creator(); } changed('me'); }
+  } else if (m.t === 'me') { S.me = m.v; changed('me'); }
   else if (m.t === 'rolled') { gate.dataset.at = 'reveal'; if (myself()) reveal(); else wantReveal = true; }
   else if (m.t === 'sculpt') { sculpt(world, m.op); view.touch(m.op.x, m.op.z, m.op.r); }
   else if (m.t === 'patch') { patch(world, m); for (const i of m.i) { const q = i % (W * D); view.touch(q % W, Math.floor(q / W), 0); } }
@@ -91,19 +91,19 @@ function take(m) {
   else if (m.t === 'toast') toast(m.m); else if (m.t === 'no') { toast(m.m, true); if (m.back) for (const o of m.back) view.add(o); }
   else if (m.t === 'got') { toast(`+${m.n} ${itemName(m.item)}`); }
   else if (m.t === 'used') {
-    if (m.by !== S.me.id) return; const a = findAbility(m.ability); effects[m.effect] = performance.now() + m.lasts; if (m.effect === 'dash') effects.dashTier = m.tier; if (m.effect === 'leap') effects.leapTier = m.tier;
-    cool[m.ability] = [performance.now(), m.wait]; toast(`${a.name}. ${['calm', 'vigor', 'strike'].includes(m.effect) ? (m.hit ? `It reached ${m.hit} being${m.hit > 1 ? 's' : ''}.` : 'No beings were near.') : EFFECTS[m.effect].text}`);
+    if (m.by !== S.me.id) return; const a = findAbility(m.ability); for (const e of m.effects) effects[e] = performance.now() + m.lasts; if (m.effects.includes('dash')) effects.dashTier = m.tier; if (m.effects.includes('leap')) effects.leapTier = m.tier;
+    cool[m.ability] = [performance.now(), m.wait]; toast(`${a.name}. ${m.effects.every(e => ['calm', 'vigor', 'strike'].includes(e)) ? (m.hit ? `It reached ${m.hit} being${m.hit > 1 ? 's' : ''}.` : 'No beings were near.') : m.effects.map(e => EFFECTS[e].text).join(' ')}${m.chord ? ` In harmony with ${m.chord}.` : ''}`);
   }
 }
 function line(t, cls, from) { const l = $('lines'); l.append(h(cls ? 'div.' + cls : 'div', {}, from && h('b', {}, from + ': '), t)); while (l.children.length > 7) l.firstChild.remove(); }
 
 // ---------- Heads-up display ----------
 let open = null;
-const tools = { blenderBox: studio.blenderBox, fine: () => fine, setFine(v) { fine = v; try { localStorage.setItem('gu_fine', v ? 'yes' : 'no'); } catch { /* not remembered */ } view.setQuality(v); } };
+const tools = { world: () => world, here: () => { const q = mode === 'studio' ? orbit.to : me; return { x: Math.min(W, Math.max(0, q.x)), z: Math.min(D, Math.max(0, q.z)) }; }, people: () => { const l = [...view.people.values()].filter(g => g.t).map(g => [g.t[0], g.t[2]]), q = tools.here(); return [...l, [q.x, q.z, true]]; }, go(x, z) { me.x = Math.min(W - 2, Math.max(2, x)); me.z = Math.min(D - 2, Math.max(2, z)); me.y = Math.max(groundAt(world, me.x, me.z), view.solids.top(me.x, me.z, H + 20)); me.vy = 0; orbit.to.set(me.x, Math.max(me.y, S.world.sea), me.z); if (orbit.dist > 60) orbit.dist = 34; }, blenderBox: studio.blenderBox, fine: () => fine, setFine(v) { fine = v; try { localStorage.setItem('gu_fine', v ? 'yes' : 'no'); } catch { /* not remembered */ } view.setQuality(v); } };
 let was = null, could = null;
-function status() { const w = S.world; $('status').replaceChildren(h('b', {}, w.name), h('div.soft', {}, w.phase === 'creation' ? `Being created. ${w.confirms.length} of ${w.needed} confirmed` : w.laws.frozen ? 'Alive, time is frozen' : 'Alive'), h('small.soft', {}, `Gravity ${w.laws.gravity.toFixed(2)} g`)); }
-const KEYS = ['Z', 'X', 'C', 'V'];
-function drawPowers() { const p = myself(); if (!p) return; $('powers').replaceChildren(...p.abilities.map((id, i) => { const a = findAbility(id); return a && h('button', { type: 'button', title: EFFECTS[a.effect].text, onclick: () => act('use', { ability: id }) }, h('kbd', {}, KEYS[i]), a.name, h('i', { 'data-id': id })); }).filter(Boolean)); }
+function status() { const w = S.world; $('status').replaceChildren(h('b', {}, w.name), h('div.soft', {}, w.phase === 'creation' ? w.needed ? `Waiting to awaken. ${w.confirms.length} of ${w.needed} confirmed` : 'Waiting to awaken' : w.laws.frozen ? 'Awake, time is frozen' : `Year ${w.years + 1} of the dream`), h('small.soft', {}, w.now ? `${w.now.name}. ${w.now.text}` : `Gravity ${w.laws.gravity.toFixed(2)} g`)); }
+const KEYS = ['Z', 'X', 'C', 'V', 'B'], kit = p => [...p.abilities, 'sig:' + p.id];
+function drawPowers() { const p = myself(); if (!p) return; $('powers').replaceChildren(...kit(p).map((id, i) => { const a = findAbility(id); return a && h('button', { type: 'button', title: EFFECTS[a.effect].text, onclick: () => act('use', { ability: id }) }, h('kbd', {}, KEYS[i]), a.name, h('i', { 'data-id': id })); }).filter(Boolean)); }
 function show(tab) {
   open = open === tab ? null : tab; const p = $('panel'); p.hidden = !open; document.body.classList.toggle('open', Boolean(open)); $('powers').hidden = Boolean(open) || mode === 'studio';
   if (open) { document.exitPointerLock?.(); p.replaceChildren(...[h('button.small.x', { type: 'button', onclick: () => show(open) }, 'Close'), PANELS[open](tools)].flat(9).filter(Boolean)); p.scrollTop = 0; }
@@ -123,12 +123,12 @@ function setMode(m) {
 }
 function enter() {
   if (playing) return; playing = true; gate.remove(); $('hud').hidden = false; status(); drawPowers(); show(null); open = null; sky(); was = S.world.phase; could = studio.allowed();
-  const n = Number(S.me.id.slice(1)); me.x += Math.cos(n * 2.4) * 3; me.z += Math.sin(n * 2.4) * 3; me.y = groundAt(world, me.x, me.z);   // spread arrivals out
-  studio.startStudio(view, () => mode); bind(); setMode(S.world.phase === 'creation' ? 'studio' : 'walk'); let last = performance.now(), sent = 0;
+  const n = Number(S.me.id.slice(1)); [me.x, me.z] = S.me.at; me.x = Math.min(W - 2, Math.max(2, me.x + Math.cos(n * 2.4) * 2)); me.z = Math.min(D - 2, Math.max(2, me.z + Math.sin(n * 2.4) * 2)); me.y = groundAt(world, me.x, me.z);   // spread arrivals out
+  studio.startStudio(view, () => mode); bind(); setMode(S.world.phase === 'creation' ? 'studio' : 'walk'); if (S.world.phase === 'creation' && myself().god) toast('The world is ready. Open God and press Awaken when you want history to begin.'); let last = performance.now(), sent = 0;
   const loop = now => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (mode === 'walk') { step(dt); view.cam.position.set(me.x, me.y + 1.62, me.z); view.cam.rotation.set(me.pitch, me.yaw, 0); } else glide(dt);
-    view.cam.updateMatrixWorld(); aim(); studio.tick(now); view.setTime(time, view.starColor);
+    view.cam.updateMatrixWorld(); aim(); studio.tick(now); view.setTime(time, view.starColor); view.scene.fog.near = 70 + orbit.dist * (mode === 'studio' ? 1.5 : 0); view.scene.fog.far = 230 + orbit.dist * (mode === 'studio' ? 5 : 0);
     view.frame(dt, effects.sight > now, effects.light > now, mode === 'walk' ? view.cam.position : orbit.to, mode === 'walk' ? 38 : Math.min(95, Math.max(24, Math.ceil(orbit.dist / 12) * 12)));
     if (now - sent > 100) { sent = now; act('pos', { x: me.x, y: me.y, z: me.z, yaw: me.yaw, fly: me.fly || mode === 'studio' }); for (const i of $('powers').querySelectorAll('i')) { const c = cool[i.dataset.id]; i.style.width = c ? `${Math.min(100, (now - c[0]) / c[1] * 100)}%` : '100%'; } }
     requestAnimationFrame(loop);
@@ -191,7 +191,7 @@ function bind() {
   });
   const up = () => { clearInterval(rep); studio.release(); if (drag?.free && noLock && drag.moved < 5) { use(drag.b); studio.release(); clearInterval(rep); } drag = null; };
   addEventListener('pointerup', up); addEventListener('pointercancel', up); c.addEventListener('contextmenu', e => e.preventDefault());
-  c.addEventListener('wheel', e => { e.preventDefault(); if (mode === 'studio' && !e.ctrlKey) orbit.dist = Math.min(180, Math.max(3, orbit.dist * (1 + Math.sign(e.deltaY) * .1))); else studio.nudge(-Math.sign(e.deltaY)); }, { passive: false });
+  c.addEventListener('wheel', e => { e.preventDefault(); if (mode === 'studio' && !e.ctrlKey) orbit.dist = Math.min(420, Math.max(3, orbit.dist * (1 + Math.sign(e.deltaY) * .1))); else studio.nudge(-Math.sign(e.deltaY)); }, { passive: false });
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && typing()) document.activeElement.blur(); else if (e.key === 'Escape' && open) show(open);
     if (typing()) return; const cmd = e.ctrlKey || e.metaKey, edit = studio.allowed(), st = mode === 'studio', sel = st && studio.T.tool === 'select' && studio.T.sel.size;
@@ -206,7 +206,7 @@ function bind() {
     else if (e.code === 'KeyR' && edit) studio.spin(e.shiftKey ? -1 : 1);
     else if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && edit) studio.nudge(e.code === 'BracketLeft' ? -1 : 1);
     else if (e.code === 'KeyE' && being) act('commune', { id: being.id });
-    else if (!st) { const i = KEYS.indexOf(e.code.slice(3)); if (e.code.startsWith('Key') && i >= 0) act('use', { ability: myself().abilities[i] }); }
+    else if (!st) { const i = KEYS.indexOf(e.code.slice(3)); if (e.code.startsWith('Key') && i >= 0) act('use', { ability: kit(myself())[i] }); }
   });
   addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); clearInterval(rep); });
   $('chat').addEventListener('submit', e => { e.preventDefault(); const v = $('say').value.trim(); if (v) act('chat', { m: v }); $('say').value = ''; $('say').blur(); });
