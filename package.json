@@ -1,0 +1,20 @@
+{
+  "name": "genesis-universe",
+  "version": "3.0.0",
+  "description": "A modelled 3D world its players create, lock, and then watch come alive.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.2.0",
+    "@fontsource/jersey-20": "^6.0.0",
+    "three": "^0.180.0",
+    "ws": "^8.18.0"
+  }
+}

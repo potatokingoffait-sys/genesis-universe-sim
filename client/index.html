@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis Universe</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="The world"></canvas>
+<div id="hud" hidden>
+  <header id="top"><div id="status"></div><nav id="tabs" aria-label="Panels"></nav></header>
+  <div id="cross" aria-hidden="true"></div>
+  <div id="target" aria-live="off"></div>
+  <section id="feed" aria-label="Chronicle and chat"><div id="lines"></div>
+    <form id="chat"><input id="say" maxlength="200" placeholder="Press Enter to talk" aria-label="Chat message" autocomplete="off"></form></section>
+  <div id="tools" role="toolbar" aria-label="Building tools" hidden></div>
+  <div id="dock"><div id="tray" hidden></div><div id="note"></div></div>
+  <div id="powers"></div>
+  <aside id="panel" hidden></aside>
+</div>
+<div id="toasts" role="status"></div>
+<main id="gate"></main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
